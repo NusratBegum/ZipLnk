@@ -24,17 +24,17 @@
 }
 
 .dark {
-  --bg: #0a0a0b;
-  --field: #141416;
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.14);
+  --bg: #09090b; /* pitch black, zinc-950 */
+  --field: #111113;
+  --line: rgb(38 38 38 / 0.8); /* neutral-800/80 */
+  --line-strong: rgb(64 64 64 / 0.8); /* neutral-700/80 */
   --ink: #ededef;
   --muted: #a1a1aa; /* 7.7:1 */
   --faint: #8a8a93; /* 5.8:1 */
   --accent: #ff5f1f; /* 6.5:1 */
   --live: #34d399; /* emerald-400, 10.3:1 */
   --btn: #ededef;
-  --btn-ink: #0a0a0b;
+  --btn-ink: #09090b;
   color-scheme: dark;
 }
 
@@ -71,6 +71,11 @@
 @keyframes neon {
   0% { transform: scale(1); opacity: 0.55; }
   80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+@keyframes travel {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
 }
 
 @keyframes bump {

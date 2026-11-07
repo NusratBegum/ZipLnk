@@ -3,7 +3,7 @@
 A URL shortener in the spirit of Bitly: paste a long URL, get a short `/{code}` link that 302-redirects and counts every click.
 
 - **Backend:** FastAPI, SQLModel (async SQLAlchemy), Pydantic v2, PyTest. SQLite locally, Supabase Postgres in production.
-- **Frontend:** React 19, Vite, Tailwind CSS v4. Dark/light mode, live click counts.
+- **Frontend:** React 19 + TypeScript (strict), Vite, Tailwind CSS v4, Motion. Dark/light mode, live click counts.
 - **Design:** [Figma mockup](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan), tokens in `DESIGN.md`.
 
 ## Run it
