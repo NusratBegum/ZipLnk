@@ -1,7 +1,14 @@
 # Design
 
 Premium, editorial SaaS minimalism (user-pinned brief, Nov 2026). Token source of truth: `frontend/src/index.css`.
-Figma (v2, matches this code): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan. Pages: Cover · Brand & Foundations · Components (17 + 8 icons, every fill/stroke/text bound to variables and styles) · Screens — Desktop (1440) · Screens — Mobile (390); each screen in Light and Dark via the Color collection's mode. Each component description names its code location in App.tsx (Figma Code Connect itself needs an Organization/Enterprise plan).
+Figma (v3 launch kit): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan
+- **Site — Home:** landing page. Navbar, hero with live "try it" demo, product mockup, four features with real mockups, how it works plus redirect flow diagram, API samples, CTA, footer. Desktop 1440 and mobile 390, light and dark, plus a mobile menu-open frame.
+- **Site — API & 404:** API reference written from `backend/app/schemas.py` and `routes.py`, and a branded not-found page.
+- **Screens (app):** the dashboard (links / empty / error), desktop and mobile, light and dark.
+- **Components:** 17 product components, 11 site components that use shadcn/ui's API (Button `variant`×`size`, Badge, Tabs, plus Code Block, Navbar, Footer, Browser Chrome, Section Heading, Step, Flow Diagram, Mobile Menu), and 17 icons. Every fill, stroke and text is bound to a variable or style, and descriptions name the code location.
+- **Motion:** Framer Motion storyboards, spec table and reference code. Components are prototyped (hover, Copy → Copied! → reset after 1.5s, alias toggle, tabs, focus), and Home has scroll-to-section and mobile menu flows.
+- Figma Code Connect needs an Organization/Enterprise plan, so it is not enabled.
+- Placeholders before launch: the `ziplnk.app` domain, Privacy and Terms copy, and the backend's 404 still returning JSON instead of the designed page.
 
 ## Palette: neutrals + two signals
 - **Neutrals (charcoal/zinc):** light `#FFFFFF` bg, `#F6F6F7` field/hover, ink `#0B0B0D`, muted `#52525B` (7.7:1), faint `#6B6B74` (5.3:1). Dark `#09090B` bg, `#111113` field, ink `#EDEDEF`, muted `#A1A1AA`, faint `#8A8A93` (5.8:1).
@@ -11,7 +18,7 @@ Figma (v2, matches this code): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNl
 
 ## Type
 - **Inter Variable** (user-pinned) for UI labels and headings, hierarchy by weight: 700 for the H1, 600 for section labels, wordmark and button, 400 for body. Features `cv11` (single-storey a) and `ss03`.
--  **JetBrains Mono Variable** for everything that is data or system output: URLs, short codes, the host, counts, ages, status tags (`201`, `302 · tracked`), keyboard hints, validation patterns.
+- **JetBrains Mono Variable** for everything that is data or system output: URLs, short codes, the host, counts, ages, status tags (`201`, `302 · tracked`), keyboard hints, validation patterns.
 - **Headline:** "Shorten a link." 32/40px, Inter 700, `tracking-tighter`. It is the only sentence on the page; everything else is a label, a value or a tag.
 - **Long URLs:** 12px, truncated, neutral-500 in light; dark uses `--faint` because neutral-500 is 4.2:1 on `#09090b` (under AA).
 
