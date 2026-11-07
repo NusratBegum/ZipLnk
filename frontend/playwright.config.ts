@@ -25,7 +25,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'rm -f e2e.db && uvicorn app.main:app --port 8001',
+      command: 'rm -f e2e.db && uv run uvicorn app.main:app --port 8001',
       cwd: '../backend',
       url: `${API}/health`,
       reuseExistingServer: false,

@@ -9,7 +9,7 @@ A URL shortener in the spirit of Bitly: paste a long URL, get a short `/{code}` 
 ## Run it
 
 ```bash
-cd backend && pip install -r requirements.txt && uvicorn app.main:app --reload
+cd backend && uv sync && uv run fastapi dev
 ```
 
 ```bash
@@ -21,7 +21,7 @@ Open http://localhost:5173 (landing), `/app` (dashboard), `/reference` (API refe
 ## Test it
 
 ```bash
-cd backend && pytest
+cd backend && uv run pytest
 ```
 
 ```bash
