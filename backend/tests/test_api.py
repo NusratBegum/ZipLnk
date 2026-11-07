@@ -8,10 +8,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app import crud
+from app import crud, routes
 from app.database import build_engine, get_session, init_db
 from app.main import app
 from app.models import utcnow
+from app.ratelimit import SlidingWindowLimiter
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ async def client(sessionmaker: async_sessionmaker[AsyncSession]) -> AsyncIterato
             yield s
 
     app.dependency_overrides[get_session] = override
+    routes.shorten_limiter.hits.clear()  # each test starts with a fresh rate-limit budget
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
@@ -78,6 +80,7 @@ async def test_custom_alias_conflict_returns_409(client: AsyncClient) -> None:
         {"long_url": "http://localhost:8000/abc"},
         {"long_url": "https://example.com", "custom_alias": "no/slash"},
         {"long_url": "https://example.com", "custom_alias": "api"},
+        {"long_url": "https://example.com", "custom_alias": "app"},
         {"long_url": "https://example.com", "custom_alias": "ab"},
     ],
 )
@@ -119,3 +122,37 @@ async def test_collision_exhaustion_raises(
 def test_base62_code_shape() -> None:
     code = crud.generate_short_code(6)
     assert len(code) == 6 and set(code) <= set(crud.BASE62_ALPHABET)
+
+
+async def test_browser_404_goes_to_site_page_api_keeps_json(client: AsyncClient) -> None:
+    browser = await client.get("/zzzzzz", headers={"Accept": "text/html,application/xhtml+xml"})
+    assert browser.status_code == 302
+    assert browser.headers["location"].endswith("/not-found?code=zzzzzz")
+    api = await client.get("/zzzzzz", headers={"Accept": "application/json"})
+    assert api.status_code == 404 and api.json()["detail"] == "Short link not found or expired"
+
+
+async def test_shorten_is_rate_limited(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes.shorten_limiter, "limit", 2)
+    for _ in range(2):
+        assert (await client.post("/api/v1/shorten", json={"long_url": "https://example.com"})).status_code == 201
+    blocked = await client.post("/api/v1/shorten", json={"long_url": "https://example.com"})
+    assert blocked.status_code == 429
+    assert 1 <= int(blocked.headers["retry-after"]) <= 60
+
+
+def test_limiter_window_slides_and_prunes() -> None:
+    lim = SlidingWindowLimiter(limit=2, window=10, max_keys=1)
+    assert lim.hit("a", now=0) is None and lim.hit("a", now=1) is None
+    assert lim.hit("a", now=2) == pytest.approx(8)  # oldest hit (t=0) frees up at t=10
+    assert lim.hit("a", now=10.5) is None  # window slid past t=0
+    lim.hit("b", now=30)  # over max_keys: "a" (last hit 10.5) is stale and dropped
+    assert "a" not in lim.hits and "b" in lim.hits
+
+
+async def test_analytics_never_lists_links_it_was_not_asked_about(client: AsyncClient) -> None:
+    mine = (await client.post("/api/v1/shorten", json={"long_url": "https://example.com/mine"})).json()["short_code"]
+    await client.post("/api/v1/shorten", json={"long_url": "https://example.com/someone-else"})
+    assert (await client.get("/api/v1/analytics")).status_code == 422  # no codes, no listing
+    items = (await client.get("/api/v1/analytics", params={"codes": mine})).json()["items"]
+    assert [i["short_code"] for i in items] == [mine]

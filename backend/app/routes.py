@@ -1,9 +1,10 @@
 """HTTP layer: request parsing, status codes and response shaping. No SQL here."""
 
+import math
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,7 @@ from app import crud
 from app.config import Settings, get_settings
 from app.database import get_session
 from app.models import URL
+from app.ratelimit import SlidingWindowLimiter
 from app.schemas import ALIAS_PATTERN, AnalyticsResponse, ErrorResponse, ShortenRequest, URLResponse
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -18,6 +20,19 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 api_router = APIRouter(prefix="/api/v1", tags=["api"])
 redirect_router = APIRouter(tags=["redirect"])
+
+shorten_limiter = SlidingWindowLimiter(get_settings().shorten_rate_limit, window=60)
+
+
+async def limit_shorten(request: Request) -> None:
+    # request.client is the real client only when uvicorn runs with --proxy-headers behind a trusted proxy.
+    retry_after = shorten_limiter.hit(request.client.host if request.client else "unknown")
+    if retry_after is not None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many requests, retry after the Retry-After header",
+            headers={"Retry-After": str(math.ceil(retry_after))},
+        )
 
 
 def as_utc(value: datetime | None) -> datetime | None:
@@ -40,7 +55,8 @@ def to_response(url: URL, settings: Settings) -> URLResponse:
     "/shorten",
     response_model=URLResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={409: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    responses={409: {"model": ErrorResponse}, 429: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    dependencies=[Depends(limit_shorten)],
 )
 async def shorten(payload: ShortenRequest, session: SessionDep, settings: SettingsDep) -> URLResponse:
     try:
@@ -63,7 +79,8 @@ async def shorten(payload: ShortenRequest, session: SessionDep, settings: Settin
 async def analytics(
     session: SessionDep,
     settings: SettingsDep,
-    codes: Annotated[list[str] | None, Query(max_length=100, description="Only these short codes")] = None,
+    # Required: the API only reports on codes the caller already holds; it never lists other people's links.
+    codes: Annotated[list[str], Query(min_length=1, max_length=100, description="Short codes to report on")],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AnalyticsResponse:
@@ -84,10 +101,14 @@ async def health() -> dict[str, str]:
     responses={404: {"model": ErrorResponse}},
 )
 async def redirect(
-    short_code: Annotated[str, Path(pattern=ALIAS_PATTERN)], session: SessionDep
+    short_code: Annotated[str, Path(pattern=ALIAS_PATTERN)], request: Request, session: SessionDep, settings: SettingsDep
 ) -> RedirectResponse:
     long_url = await crud.resolve_and_count(session, short_code)
     if long_url is None:
+        # People clicking a dead link get the site's not-found page; API clients keep the JSON 404.
+        if "text/html" in request.headers.get("accept", ""):
+            target = f"{settings.frontend_url.rstrip('/')}/not-found?code={short_code}"
+            return RedirectResponse(target, status_code=status.HTTP_302_FOUND, headers={"Cache-Control": "no-store"})
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Short link not found or expired")
     # 302 (not 301) so browsers don't cache the hop and every click reaches us for analytics.
     return RedirectResponse(long_url, status_code=status.HTTP_302_FOUND, headers={"Cache-Control": "no-store"})

@@ -12,10 +12,13 @@ class Settings(BaseSettings):
     app_name: str = "ZipLnk"
     database_url: str = "sqlite+aiosqlite:///./ziplnk.db"
     base_url: str = "http://localhost:8000"
+    # Marketing site + app; browsers that hit an unknown short code are sent to its /not-found page.
+    frontend_url: str = "http://localhost:5173"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     short_code_length: int = Field(default=6, ge=4, le=16)
     max_code_attempts: int = Field(default=5, ge=1)
     db_echo: bool = False
+    shorten_rate_limit: int = Field(default=30, ge=1, description="POST /shorten requests per client per minute")
 
 
 @lru_cache
