@@ -156,3 +156,17 @@ async def test_analytics_never_lists_links_it_was_not_asked_about(client: AsyncC
     assert (await client.get("/api/v1/analytics")).status_code == 422  # no codes, no listing
     items = (await client.get("/api/v1/analytics", params={"codes": mine})).json()["items"]
     assert [i["short_code"] for i in items] == [mine]
+
+
+@pytest.mark.parametrize("url", ["postgresql://u:p@db.example:6543/postgres?sslmode=require", "postgres://u:p@db.example/postgres"])
+async def test_hosted_postgres_urls_use_asyncpg(url: str) -> None:
+    engine = build_engine(url)  # no connection is made until first use
+    assert engine.url.drivername == "postgresql+asyncpg"
+    assert dict(engine.url.query) == {}
+    await engine.dispose()
+
+
+async def test_database_credentials_override_keeps_host() -> None:
+    engine = build_engine("postgresql://postgres.ref:wrong@pooler.example:5432/postgres", user="ziplnk_app.ref", password="s3cret")
+    assert (engine.url.username, engine.url.password, engine.url.host) == ("ziplnk_app.ref", "s3cret", "pooler.example")
+    await engine.dispose()

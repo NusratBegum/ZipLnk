@@ -4,6 +4,7 @@ A URL shortener in the spirit of Bitly: paste a long URL, get a short `/{code}` 
 
 - **Backend:** FastAPI, SQLModel (async SQLAlchemy), Pydantic v2, PyTest. SQLite locally, Supabase Postgres in production.
 - **Frontend:** React 19 + TypeScript (strict), Vite, Tailwind CSS v4, shadcn/ui (Button, Badge, Tabs on Radix), Motion. Landing page, dashboard, API reference and 404 page; dark/light mode, live click counts.
+- **Live:** site https://ziplnk-eight.vercel.app · API https://ziplnk.fastapicloud.dev ([docs](https://ziplnk.fastapicloud.dev/docs))
 - **Design:** [Figma](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan) is the source of truth; tokens and rules in `DESIGN.md`.
 
 ## Run it
@@ -40,6 +41,12 @@ cd frontend && npm run e2e
   - **rate-limit:** runs last, because it exhausts the per-client budget
 
 There are no accounts yet, so there is no login to test. The suite covers the access rules that exist instead: only the frontend origin passes CORS, analytics answers only for codes the caller already holds, and creates are rate-limited.
+
+## Deploy
+
+- **Frontend → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` is set in the project and baked in at build time; `vercel.json` rewrites every path to `index.html` so `/app`, `/reference` and `/not-found` load.
+- **Backend → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Env: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, plus `DATABASE_URL` from the Supabase integration. `DATABASE_USER` / `DATABASE_PASSWORD` (secret) swap its credentials for the least-privilege `ziplnk_app` role.
+- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: `backend/supabase/0001_create_urls.sql`.
 
 ## API
 
@@ -95,4 +102,4 @@ This codebase won't do that on one box, and no single FastAPI process will. The 
 
 ## Not built yet
 
-Auth (Supabase Auth), per-user link ownership, caching, Alembic migrations, link deletion, expiry in the UI, Privacy/Terms pages.
+Auth (Supabase Auth), per-user link ownership, caching, Alembic migrations (schema changes go through `backend/supabase/` for now), CI, link deletion, expiry in the UI, Privacy/Terms pages.
