@@ -26,7 +26,7 @@ No signup, no clutter: one input, an optional custom alias, and a personal histo
 - No accounts yet (Supabase Auth is a future option, undecided).
 
 ## Brand Commitments
-Name: **ZipLnk**. Minimalist, sleek dashboard in the spirit of Bitly. Dark and light mode required.
+Name: **ZipLnk**. Premium, editorial SaaS minimalism (user-pinned Nov 2026): two-tone palette of charcoal/zinc neutrals plus one safety-orange accent used only for focus and errors; radii no larger than 6px; hairline borders, no shadows; monospace for short codes. Dark and light mode required.
 
 ## Evidence on Hand
 No testimonials, user counts, or metrics exist. Do not fabricate any.

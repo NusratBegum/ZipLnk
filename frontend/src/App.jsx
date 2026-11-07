@@ -88,7 +88,7 @@ const displayUrl = (url) => url.replace(/^https?:\/\//, '')
 
 // ---------- icons (lucide paths, 2px stroke) ----------
 
-function Icon({ children, size = 18, className = '' }) {
+function Icon({ children, size = 16, className = '' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
@@ -116,7 +116,8 @@ const SunIcon = (p) => (
     <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
   </Icon>
 )
-const ChevronIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>
+const PlusIcon = (p) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
+const ArrowIcon = (p) => <Icon {...p}><path d="M5 12h14M13 6l6 6-6 6" /></Icon>
 const CopyIcon = (p) => (
   <Icon {...p}>
     <rect width="14" height="14" x="8" y="8" rx="2" />
@@ -124,6 +125,7 @@ const CopyIcon = (p) => (
   </Icon>
 )
 const CheckIcon = (p) => <Icon {...p}><path d="M20 6 9 17l-5-5" /></Icon>
+const AlertIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></Icon>
 
 // ---------- hooks ----------
 
@@ -196,13 +198,15 @@ function useClipboard(announce) {
 
 // ---------- components ----------
 
+const MICRO = 'text-[11px] font-medium uppercase tracking-wider'
+
 function Header({ dark, onToggleTheme }) {
   return (
     <header className="border-b border-line">
-      <div className="mx-auto flex h-16 max-w-[880px] items-center justify-between px-4 sm:px-6 lg:px-0">
-        <a href="/" className="flex items-center gap-2.5 rounded-lg text-lg font-semibold tracking-[-0.02em]">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-on-accent">
-            <ZMarkIcon size={17} className="[stroke-width:2.6]" />
+      <div className="mx-auto flex h-14 max-w-[960px] items-center justify-between px-4 sm:px-8">
+        <a href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em]">
+          <span className="flex size-6 items-center justify-center rounded-[5px] bg-ink text-bg">
+            <ZMarkIcon size={15} className="[stroke-width:2.6]" />
           </span>
           ZipLnk
         </a>
@@ -210,7 +214,7 @@ function Header({ dark, onToggleTheme }) {
           type="button"
           onClick={onToggleTheme}
           aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="flex size-11 items-center justify-center rounded-xl border border-line text-muted transition-colors hover:bg-field hover:text-ink sm:size-9"
+          className="flex size-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-field hover:text-ink sm:size-9"
         >
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
@@ -219,22 +223,38 @@ function Header({ dark, onToggleTheme }) {
   )
 }
 
-function CopyButton({ text, copied, onCopy, label }) {
+function CopyButton({ text, copied, onCopy, label, className = '' }) {
   const done = copied === text
   return (
     <button
       type="button"
       onClick={() => onCopy(text)}
       aria-label={label}
-      className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium text-ink transition-colors hover:bg-field sm:h-9"
+      className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-field hover:text-ink sm:h-8 ${className}`}
     >
-      {done ? <CheckIcon size={14} className="text-accent" /> : <CopyIcon size={14} className="text-muted" />}
-      {done ? 'Copied' : 'Copy'}
+      {done ? <CheckIcon size={13} className="text-ink" /> : <CopyIcon size={13} />}
+      <span className={done ? 'text-ink' : ''}>{done ? 'Copied' : 'Copy'}</span>
     </button>
   )
 }
 
-function ShortenCard({ onCreated, copied, onCopy }) {
+function Hero() {
+  return (
+    <div className="grid gap-6 sm:grid-cols-12 sm:items-end">
+      <h1 className="text-[48px] leading-[0.92] font-semibold tracking-[-0.04em] sm:col-span-8 sm:text-[80px]">
+        Shorten
+        <br />
+        a link.
+      </h1>
+      <div className={`${MICRO} space-y-3 leading-relaxed text-muted sm:col-span-4 sm:pb-2`}>
+        <p className="max-w-[260px]">Paste a long URL. Get a short one that counts every click.</p>
+        <p className="text-faint">302 redirect · Live clicks · No signup</p>
+      </div>
+    </div>
+  )
+}
+
+function CommandBar({ onCreated, copied, onCopy }) {
   const [url, setUrl] = useState('')
   const [alias, setAlias] = useState('')
   const [aliasOpen, setAliasOpen] = useState(false)
@@ -265,8 +285,7 @@ function ShortenCard({ onCreated, copied, onCopy }) {
       setAlias('')
       onCreated(link)
     } catch (err) {
-      const isAlias = /alias/i.test(err.message)
-      fail(isAlias ? 'alias' : 'url', err.message)
+      fail(/alias/i.test(err.message) ? 'alias' : 'url', err.message)
     } finally {
       setBusy(false)
     }
@@ -278,21 +297,18 @@ function ShortenCard({ onCreated, copied, onCopy }) {
     ;(field === 'alias' ? aliasRef : urlRef).current?.focus()
   }
 
-  const urlError = error?.field === 'url' ? error.message : null
-  const aliasError = error?.field === 'alias' ? error.message : null
+  const messageId = `${ids}-message`
+  const hint = error?.message ?? (aliasOpen ? '3–32 characters: letters, numbers, - and _' : 'Press Enter to shorten')
 
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="mt-7 rounded-2xl border border-line bg-surface p-4 sm:mt-8 shadow-[0_1px_2px_rgb(28_25_23/0.04),0_8px_24px_-12px_rgb(28_25_23/0.12)] sm:p-5 dark:shadow-none"
-    >
-      <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div
-          className={`flex h-13 items-center gap-2.5 sm:flex-1 rounded-xl border bg-field px-4 transition-colors focus-within:border-ink/40 ${urlError ? 'border-danger' : 'border-line'}`}
-        >
+    <form onSubmit={submit} noValidate className="mt-12 sm:mt-16">
+      {/* One bar: the accent line marks focus and errors, nothing else. */}
+      <div
+        className={`rounded-md border transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${error ? 'border-accent ring-1 ring-accent' : 'border-line-strong'}`}
+      >
+        <div className="flex h-14 items-center gap-3 pr-1.5 pl-4">
           <LinkIcon className="shrink-0 text-faint" />
+          <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
           <input
             ref={urlRef}
             id={`${ids}-url`}
@@ -304,51 +320,33 @@ function ShortenCard({ onCreated, copied, onCopy }) {
             value={url}
             onChange={(e) => {
               setUrl(e.target.value)
-              if (urlError) setError(null)
+              if (error?.field === 'url') setError(null)
             }}
-            aria-invalid={Boolean(urlError)}
-            aria-describedby={urlError ? `${ids}-url-error` : undefined}
-            className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-faint focus-visible:outline-none"
+            aria-invalid={error?.field === 'url'}
+            aria-describedby={messageId}
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint focus-visible:outline-none"
           />
+          <button
+            type="submit"
+            disabled={busy}
+            aria-label="Shorten"
+            className="inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] bg-btn text-[13px] font-medium text-btn-ink transition-opacity hover:opacity-85 disabled:cursor-progress disabled:opacity-50 sm:h-10 sm:w-auto sm:px-3.5"
+          >
+            <span className="hidden sm:inline">{busy ? 'Shortening' : 'Shorten'}</span>
+            <ArrowIcon size={15} className={busy ? 'motion-safe:animate-pulse' : ''} />
+          </button>
         </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="h-13 rounded-xl bg-btn px-6 text-[15px] font-semibold text-btn-ink transition-opacity hover:opacity-90 disabled:cursor-progress disabled:opacity-60"
+
+        {/* grid-rows 0fr→1fr animates to the panel's natural height without measuring it */}
+        <div
+          id={`${ids}-alias-panel`}
+          inert={!aliasOpen}
+          className={`grid transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none ${aliasOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
         >
-          {busy ? 'Shortening…' : 'Shorten'}
-        </button>
-      </div>
-      {urlError && (
-        <p id={`${ids}-url-error`} className="mt-2 text-sm text-danger">{urlError}</p>
-      )}
-
-      <button
-        type="button"
-        onClick={() => setAliasOpen((o) => !o)}
-        aria-expanded={aliasOpen}
-        aria-controls={`${ids}-alias-panel`}
-        className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-muted transition-colors hover:text-ink sm:min-h-9"
-      >
-        Custom alias
-        <ChevronIcon size={16} className={`transition-transform duration-200 motion-reduce:transition-none ${aliasOpen ? 'rotate-180' : ''}`} />
-      </button>
-
-      {/* grid-rows 0fr→1fr animates to the panel's natural height without measuring it */}
-      <div
-        id={`${ids}-alias-panel`}
-        inert={!aliasOpen}
-        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${aliasOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
-      >
-        <div className="overflow-hidden">
-          <div className="pt-2">
-            <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias</label>
-            <div
-              className={`flex h-11 overflow-hidden rounded-[10px] border transition-colors focus-within:border-ink/40 ${aliasError ? 'border-danger' : 'border-line'}`}
-            >
-              <span className="flex items-center border-r border-line bg-field px-3 font-mono text-sm text-faint">
-                {host}/
-              </span>
+          <div className="overflow-hidden">
+            <div className="flex h-12 items-center border-t border-line pr-4 pl-4 font-mono text-[13px]">
+              <span className="text-faint" aria-hidden="true">{host}/</span>
+              <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias</label>
               <input
                 ref={aliasRef}
                 id={`${ids}-alias`}
@@ -356,34 +354,54 @@ function ShortenCard({ onCreated, copied, onCopy }) {
                 autoComplete="off"
                 spellCheck="false"
                 maxLength={32}
-                placeholder="spring-sale"
+                placeholder="your-alias"
                 value={alias}
                 onChange={(e) => {
                   setAlias(e.target.value)
-                  if (aliasError) setError(null)
+                  if (error?.field === 'alias') setError(null)
                 }}
-                aria-invalid={Boolean(aliasError)}
-                aria-describedby={`${ids}-alias-hint`}
-                className="min-w-0 flex-1 bg-surface px-3 font-mono text-sm text-ink outline-none placeholder:text-faint focus-visible:outline-none"
+                aria-invalid={error?.field === 'alias'}
+                aria-describedby={messageId}
+                className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
               />
             </div>
-            <p id={`${ids}-alias-hint`} className={`mt-1.5 text-[13px] ${aliasError ? 'text-danger' : 'text-faint'}`}>
-              {aliasError ?? '3–32 characters: letters, numbers, - and _'}
-            </p>
           </div>
         </div>
       </div>
 
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
+        <button
+          type="button"
+          onClick={() => setAliasOpen((o) => !o)}
+          aria-expanded={aliasOpen}
+          aria-controls={`${ids}-alias-panel`}
+          className={`${MICRO} -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-muted transition-colors hover:text-ink sm:min-h-8`}
+        >
+          <PlusIcon size={12} className={`transition-transform duration-200 ease-out-expo motion-reduce:transition-none ${aliasOpen ? 'rotate-45' : ''}`} />
+          Custom alias
+        </button>
+        <p
+          id={messageId}
+          className={error ? 'inline-flex items-center gap-1.5 text-[12px] text-accent' : `${MICRO} text-faint ${aliasOpen ? '' : 'hidden sm:block'}`}
+        >
+          {error && <AlertIcon size={13} className="shrink-0" />}
+          {hint}
+        </p>
+      </div>
+
       {result && (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line py-2.5 pr-2.5 pl-4">
-          <a
-            href={result.short_url}
-            target="_blank"
-            rel="noreferrer"
-            className="min-w-0 truncate font-mono text-[15px] font-medium underline-offset-4 hover:underline"
-          >
-            {displayUrl(result.short_url)}
-          </a>
+        <div className="mt-8 flex items-center justify-between gap-3 border-y border-line py-3">
+          <div className="min-w-0">
+            <p className={`${MICRO} text-faint`}>Your short link</p>
+            <a
+              href={result.short_url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 block truncate font-mono text-[15px] font-medium text-ink underline-offset-4 hover:underline"
+            >
+              {displayUrl(result.short_url)}
+            </a>
+          </div>
           <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(result.short_url)}`} />
         </div>
       )}
@@ -391,41 +409,72 @@ function ShortenCard({ onCreated, copied, onCopy }) {
   )
 }
 
-function ClickBadge({ count }) {
-  // Re-keying on count replays the bump animation each time a new click lands.
+function Clicks({ count }) {
+  // Re-keying on count replays the bump each time a new click lands.
   return (
-    <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border border-line px-2.5 text-[13px] font-medium text-ink tabular-nums">
-      <span className="relative flex size-1.5">
-        <span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-40 motion-reduce:hidden [animation-iteration-count:1]" key={`p${count}`} />
-        <span className="relative size-1.5 rounded-full bg-accent" />
-      </span>
-      <span key={count} className="inline-block motion-safe:animate-[bump_400ms_cubic-bezier(0.16,1,0.3,1)]">
-        {clicksLabel(count)}
-      </span>
+    <span key={count} className="inline-block font-mono text-[13px] font-semibold text-ink tabular-nums motion-safe:animate-[bump_450ms_var(--ease-out-expo)]">
+      {nf.format(count)}
     </span>
   )
 }
 
-function LinkCard({ link, now, copied, onCopy }) {
+const REVEAL =
+  'can-hover:opacity-0 can-hover:translate-x-1 can-hover:group-hover:opacity-100 can-hover:group-hover:translate-x-0 can-hover:group-focus-within:opacity-100 can-hover:group-focus-within:translate-x-0 transition-[opacity,transform] duration-200 ease-out-expo will-change-transform motion-reduce:transition-none'
+
+function LinksTable({ links, now, copied, onCopy }) {
   return (
-    <li className="flex min-w-0 flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-4">
-      <div className="flex items-center justify-between gap-3">
-        <a
-          href={link.short_url}
-          target="_blank"
-          rel="noreferrer"
-          className="min-w-0 truncate font-mono text-[15px] font-medium underline-offset-4 hover:underline"
-        >
-          /{link.short_code}
-        </a>
-        <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`} />
-      </div>
-      <p className="truncate text-sm text-muted" title={link.long_url}>{link.long_url}</p>
-      <div className="mt-2 flex items-center justify-between text-[13px] text-faint">
-        <time dateTime={link.created_at}>{relativeTime(link.created_at, now)}</time>
-        <ClickBadge count={link.click_count} />
-      </div>
-    </li>
+    <table className="hidden w-full table-fixed border-collapse sm:table">
+      <caption className="sr-only">Your shortened links with click counts</caption>
+      <thead>
+        <tr className={`${MICRO} border-b border-line text-left text-faint`}>
+          <th scope="col" className="w-[28%] py-2.5 pr-4 font-medium">Short link</th>
+          <th scope="col" className="py-2.5 pr-4 font-medium">Destination</th>
+          <th scope="col" className="w-[13%] py-2.5 pr-4 font-medium">Created</th>
+          <th scope="col" className="w-[9%] py-2.5 pr-4 text-right font-medium">Clicks</th>
+          <th scope="col" className="w-[88px] py-2.5"><span className="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {links.map((link) => (
+          <tr key={link.short_code} className="group border-b border-line transition-colors duration-150 hover:bg-field/70">
+            <td className="py-3 pr-4">
+              <a href={link.short_url} target="_blank" rel="noreferrer" className="block truncate font-mono text-[14px] font-medium text-ink underline-offset-4 hover:underline">
+                /{link.short_code}
+              </a>
+            </td>
+            <td className="truncate py-3 pr-4 text-[13px] text-muted" title={link.long_url}>{displayUrl(link.long_url)}</td>
+            <td className="py-3 pr-4 text-[12px] text-faint"><time dateTime={link.created_at}>{relativeTime(link.created_at, now)}</time></td>
+            <td className="py-3 pr-4 text-right"><Clicks count={link.click_count} /></td>
+            <td className="py-2 text-right">
+              <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`}
+                className={copied === link.short_url ? '' : REVEAL} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function LinksList({ links, now, copied, onCopy }) {
+  return (
+    <ul className="border-t border-line sm:hidden">
+      {links.map((link) => (
+        <li key={link.short_code} className="border-b border-line py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <a href={link.short_url} target="_blank" rel="noreferrer" className="min-w-0 truncate font-mono text-[14px] font-medium text-ink">
+              /{link.short_code}
+            </a>
+            <span className="shrink-0 text-[12px] text-faint"><Clicks count={link.click_count} /> {link.click_count === 1 ? 'click' : 'clicks'}</span>
+          </div>
+          <p className="mt-1 truncate text-[13px] text-muted" title={link.long_url}>{displayUrl(link.long_url)}</p>
+          <div className="-mb-1.5 flex items-center justify-between">
+            <time dateTime={link.created_at} className={`${MICRO} text-faint`}>{relativeTime(link.created_at, now)}</time>
+            <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`} className="-mr-2.5" />
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -438,39 +487,43 @@ function History({ links, status, copied, onCopy }) {
   const total = links.reduce((sum, l) => sum + l.click_count, 0)
 
   return (
-    <section aria-labelledby="history-heading" className="mt-12 sm:mt-16">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="history-heading" className="text-[22px] font-semibold tracking-[-0.02em]">Your links</h2>
+    <section aria-labelledby="history-heading" className="mt-20 sm:mt-28">
+      <div className="mb-3 flex items-baseline justify-between gap-4">
+        <h2 id="history-heading" className={`${MICRO} text-ink`}>Your links</h2>
         {links.length > 0 && (
-          <p className="text-sm text-muted tabular-nums">
+          <p className={`${MICRO} text-muted tabular-nums`}>
             {nf.format(links.length)} {links.length === 1 ? 'link' : 'links'} · {clicksLabel(total)}
           </p>
         )}
       </div>
 
       {status === 'error' && (
-        <p className="mt-3 text-sm text-danger">Couldn't refresh click counts. Retrying every few seconds.</p>
+        <p className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-accent">
+          <AlertIcon size={13} /> Couldn't refresh click counts. Retrying every few seconds.
+        </p>
       )}
 
       {status === 'loading' && links.length === 0 ? (
-        <ul className="mt-5 grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="Loading your links">
-          {[0, 1].map((i) => (
-            <li key={i} className="h-[118px] animate-pulse rounded-[14px] border border-line bg-surface motion-reduce:animate-none" />
+        <div className="border-t border-line" aria-busy="true" aria-label="Loading your links">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-6 border-b border-line py-4">
+              <span className="h-3 w-24 rounded-sm bg-field motion-safe:animate-pulse" />
+              <span className="h-3 flex-1 rounded-sm bg-field motion-safe:animate-pulse" />
+            </div>
           ))}
-        </ul>
+        </div>
       ) : links.length === 0 ? (
-        <div className="mt-5 rounded-[14px] border border-dashed border-line px-6 py-10 text-center">
-          <p className="font-medium">No links yet</p>
-          <p className="mt-1 text-sm text-muted">Shorten one above and it shows up here with a live click count.</p>
+        <div className="border-y border-line py-12">
+          <p className="text-[14px] font-medium text-ink">No links yet</p>
+          <p className="mt-1 text-[13px] text-muted">Shorten one above and it shows up here with a live click count.</p>
         </div>
       ) : (
-        <ul className="mt-5 grid gap-3 sm:grid-cols-2">
-          {links.map((link) => (
-            <LinkCard key={link.short_code} link={link} now={now} copied={copied} onCopy={onCopy} />
-          ))}
-        </ul>
+        <>
+          <LinksTable links={links} now={now} copied={copied} onCopy={onCopy} />
+          <LinksList links={links} now={now} copied={copied} onCopy={onCopy} />
+        </>
       )}
-      <p className="mt-4 text-[13px] text-faint">Only links created in this browser are shown.</p>
+      <p className={`${MICRO} mt-4 text-faint`}>Only links created in this browser are shown</p>
     </section>
   )
 }
@@ -494,12 +547,9 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-bg font-sans text-ink">
       <Header dark={dark} onToggleTheme={toggleTheme} />
-      <main className="mx-auto max-w-[880px] px-4 pt-10 pb-12 sm:px-6 sm:pt-[72px] sm:pb-20 lg:px-0">
-        <h1 className="text-4xl leading-[1.1] font-semibold tracking-[-0.035em] text-balance sm:text-[44px]">
-          Shorten a link.
-        </h1>
-        <p className="mt-3 text-[17px] text-muted">Paste a long URL and get a short one that counts every click.</p>
-        <ShortenCard onCreated={onCreated} copied={copied} onCopy={copy} />
+      <main className="mx-auto max-w-[960px] px-4 pt-14 pb-16 sm:px-8 sm:pt-24 sm:pb-24">
+        <Hero />
+        <CommandBar onCreated={onCreated} copied={copied} onCopy={copy} />
         <History links={links} status={status} copied={copied} onCopy={copy} />
       </main>
       <p role="status" aria-atomic="true" className="sr-only">{announcement}</p>
