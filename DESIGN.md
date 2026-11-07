@@ -40,4 +40,3 @@ Figma (v3 launch kit): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan
 ## Engineering
 - The frontend is TypeScript (`strict`, `noUncheckedIndexedAccess`). API types mirror `backend/app/schemas.py`. `npm run build` runs `tsc --noEmit` before `vite build`.
 
-Audit of the v1 look (historical): `design/AUDIT.md`.
