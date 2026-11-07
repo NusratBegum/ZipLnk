@@ -667,7 +667,7 @@ export default function App() {
     <div className="min-h-dvh bg-bg font-sans text-ink">
       <Header dark={dark} onToggleTheme={toggleTheme} />
       <main className="mx-auto max-w-[640px] px-4 pt-16 pb-16 sm:pt-24">
-        <h1 className="mb-6 text-[32px] leading-none font-semibold tracking-tighter sm:text-[40px]">Shorten a link.</h1>
+        <h1 className="mb-6 text-[32px] leading-none font-bold tracking-tighter sm:text-[40px]">Shorten a link.</h1>
         <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
         <Links links={links} status={status} copied={copied} onCopy={(t) => void copy(t)} />
       </main>

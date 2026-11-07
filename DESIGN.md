@@ -1,7 +1,7 @@
 # Design
 
 Premium, editorial SaaS minimalism (user-pinned brief, Nov 2026). Token source of truth: `frontend/src/index.css`.
-The Figma file (https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan) documents the previous v1 look and has not been updated to this direction yet.
+Figma (v2, matches this code): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan. Pages: Cover · Brand & Foundations · Components (17 + 8 icons, every fill/stroke/text bound to variables and styles) · Screens — Desktop (1440) · Screens — Mobile (390); each screen in Light and Dark via the Color collection's mode. Each component description names its code location in App.tsx (Figma Code Connect itself needs an Organization/Enterprise plan).
 
 ## Palette: neutrals + two signals
 - **Neutrals (charcoal/zinc):** light `#FFFFFF` bg, `#F6F6F7` field/hover, ink `#0B0B0D`, muted `#52525B` (7.7:1), faint `#6B6B74` (5.3:1). Dark `#09090B` bg, `#111113` field, ink `#EDEDEF`, muted `#A1A1AA`, faint `#8A8A93` (5.8:1).
@@ -10,8 +10,9 @@ The Figma file (https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan) documents t
 - **Borders:** hairlines at low opacity: `rgb(10 10 11 / 0.09)` light, `neutral-800/80` dark; the command bar uses the stronger step (16% ink / `neutral-700/80`). No shadows anywhere.
 
 ## Type
-- **Geist Variable** for UI labels and headings; **JetBrains Mono Variable** for everything that is data or system output: URLs, short codes, the host, counts, ages, status tags (`201`, `302 · tracked`), keyboard hints, validation patterns.
-- **Headline:** "Shorten a link." 32/40px, `tracking-tighter`. It is the only sentence on the page; everything else is a label, a value or a tag.
+- **Inter Variable** (user-pinned) for UI labels and headings, hierarchy by weight: 700 for the H1, 600 for section labels, wordmark and button, 400 for body. Features `cv11` (single-storey a) and `ss03`.
+-  **JetBrains Mono Variable** for everything that is data or system output: URLs, short codes, the host, counts, ages, status tags (`201`, `302 · tracked`), keyboard hints, validation patterns.
+- **Headline:** "Shorten a link." 32/40px, Inter 700, `tracking-tighter`. It is the only sentence on the page; everything else is a label, a value or a tag.
 - **Long URLs:** 12px, truncated, neutral-500 in light; dark uses `--faint` because neutral-500 is 4.2:1 on `#09090b` (under AA).
 
 ## Layout
@@ -32,4 +33,4 @@ The Figma file (https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan) documents t
 ## Engineering
 - The frontend is TypeScript (`strict`, `noUncheckedIndexedAccess`). API types mirror `backend/app/schemas.py`. `npm run build` runs `tsc --noEmit` before `vite build`.
 
-Audit of the v1 look: `design/AUDIT.md`.
+Audit of the v1 look (historical): `design/AUDIT.md`.

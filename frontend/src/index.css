@@ -18,8 +18,6 @@
   --faint: #6b6b74; /* 5.3:1 on bg, 4.9:1 on field */
   --accent: #c2410c; /* 5.2:1 on bg: passes as error text */
   --live: #047857; /* emerald-700, 5.5:1 on white */
-  --btn: #0b0b0d;
-  --btn-ink: #ffffff;
   color-scheme: light;
 }
 
@@ -33,13 +31,11 @@
   --faint: #8a8a93; /* 5.8:1 */
   --accent: #ff5f1f; /* 6.5:1 */
   --live: #34d399; /* emerald-400, 10.3:1 */
-  --btn: #ededef;
-  --btn-ink: #09090b;
   color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", monospace;
   --color-bg: var(--bg);
   --color-field: var(--field);
@@ -50,8 +46,6 @@
   --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-live: var(--live);
-  --color-btn: var(--btn);
-  --color-btn-ink: var(--btn-ink);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -61,7 +55,7 @@
     color: var(--ink);
     scrollbar-color: var(--line-strong) transparent;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: "ss01", "cv11";
+    font-feature-settings: "cv11", "ss03"; /* Inter: single-storey a, round quotes */
   }
   ::selection { background: color-mix(in oklab, var(--ink) 14%, transparent); }
   input { caret-color: var(--accent); }
