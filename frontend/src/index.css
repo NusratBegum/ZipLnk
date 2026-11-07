@@ -67,6 +67,15 @@
   80%, 100% { transform: scale(2.6); opacity: 0; }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+@keyframes travel-y {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
+}
+
 @keyframes travel {
   from { transform: translateX(0); }
   to { transform: translateX(100%); }

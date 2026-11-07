@@ -8,7 +8,7 @@ Figma (v3 launch kit): https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan
 - **Components:** 17 product components, 11 site components that use shadcn/ui's API (Button `variant`×`size`, Badge, Tabs, plus Code Block, Navbar, Footer, Browser Chrome, Section Heading, Step, Flow Diagram, Mobile Menu), and 17 icons. Every fill, stroke and text is bound to a variable or style, and descriptions name the code location.
 - **Motion:** Framer Motion storyboards, spec table and reference code. Components are prototyped (hover, Copy → Copied! → reset after 1.5s, alias toggle, tabs, focus), and Home has scroll-to-section and mobile menu flows.
 - Figma Code Connect needs an Organization/Enterprise plan, so it is not enabled.
-- Placeholders before launch: the `ziplnk.app` domain, Privacy and Terms copy, and the backend's 404 still returning JSON instead of the designed page.
+- Placeholders before launch: the `ziplnk.app` domain, Privacy and Terms copy.
 
 ## Palette: neutrals + two signals
 - **Neutrals (charcoal/zinc):** light `#FFFFFF` bg, `#F6F6F7` field/hover, ink `#0B0B0D`, muted `#52525B` (7.7:1), faint `#6B6B74` (5.3:1). Dark `#09090B` bg, `#111113` field, ink `#EDEDEF`, muted `#A1A1AA`, faint `#8A8A93` (5.8:1).
