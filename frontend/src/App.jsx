@@ -102,6 +102,13 @@ const LinkIcon = (p) => (
     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
   </Icon>
 )
+// Brand mark: a Z that finishes as a forward arrow (short link → destination).
+const ZMarkIcon = (p) => (
+  <Icon {...p}>
+    <path d="M6.5 6.5h11l-11 11h8.5" />
+    <path d="m12.5 14 3 3.5-3 3.5" />
+  </Icon>
+)
 const MoonIcon = (p) => <Icon {...p}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></Icon>
 const SunIcon = (p) => (
   <Icon {...p}>
@@ -194,8 +201,8 @@ function Header({ dark, onToggleTheme }) {
     <header className="border-b border-line">
       <div className="mx-auto flex h-16 max-w-[880px] items-center justify-between px-4 sm:px-6 lg:px-0">
         <a href="/" className="flex items-center gap-2.5 rounded-lg text-lg font-semibold tracking-[-0.02em]">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-white dark:text-bg">
-            <LinkIcon size={16} className="[stroke-width:2.5]" />
+          <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-on-accent">
+            <ZMarkIcon size={17} className="[stroke-width:2.6]" />
           </span>
           ZipLnk
         </a>
@@ -219,7 +226,7 @@ function CopyButton({ text, copied, onCopy, label }) {
       type="button"
       onClick={() => onCopy(text)}
       aria-label={label}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium text-ink transition-colors hover:bg-field"
+      className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium text-ink transition-colors hover:bg-field sm:h-9"
     >
       {done ? <CheckIcon size={14} className="text-accent" /> : <CopyIcon size={14} className="text-muted" />}
       {done ? 'Copied' : 'Copy'}
@@ -278,7 +285,7 @@ function ShortenCard({ onCreated, copied, onCopy }) {
     <form
       onSubmit={submit}
       noValidate
-      className="mt-8 rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgb(28_25_23/0.04),0_8px_24px_-12px_rgb(28_25_23/0.12)] sm:p-5 dark:shadow-none"
+      className="mt-7 rounded-2xl border border-line bg-surface p-4 sm:mt-8 shadow-[0_1px_2px_rgb(28_25_23/0.04),0_8px_24px_-12px_rgb(28_25_23/0.12)] sm:p-5 dark:shadow-none"
     >
       <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -321,7 +328,7 @@ function ShortenCard({ onCreated, copied, onCopy }) {
         onClick={() => setAliasOpen((o) => !o)}
         aria-expanded={aliasOpen}
         aria-controls={`${ids}-alias-panel`}
-        className="mt-3.5 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-muted transition-colors hover:text-ink"
+        className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-muted transition-colors hover:text-ink sm:min-h-9"
       >
         Custom alias
         <ChevronIcon size={16} className={`transition-transform duration-200 motion-reduce:transition-none ${aliasOpen ? 'rotate-180' : ''}`} />
@@ -431,7 +438,7 @@ function History({ links, status, copied, onCopy }) {
   const total = links.reduce((sum, l) => sum + l.click_count, 0)
 
   return (
-    <section aria-labelledby="history-heading" className="mt-16">
+    <section aria-labelledby="history-heading" className="mt-12 sm:mt-16">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="history-heading" className="text-[22px] font-semibold tracking-[-0.02em]">Your links</h2>
         {links.length > 0 && (
@@ -487,7 +494,7 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-bg font-sans text-ink">
       <Header dark={dark} onToggleTheme={toggleTheme} />
-      <main className="mx-auto max-w-[880px] px-4 pt-14 pb-20 sm:px-6 sm:pt-[72px] lg:px-0">
+      <main className="mx-auto max-w-[880px] px-4 pt-10 pb-12 sm:px-6 sm:pt-[72px] sm:pb-20 lg:px-0">
         <h1 className="text-4xl leading-[1.1] font-semibold tracking-[-0.035em] text-balance sm:text-[44px]">
           Shorten a link.
         </h1>

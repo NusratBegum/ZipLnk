@@ -11,6 +11,7 @@
   --line: #e7e5e4;
   --field: #f5f5f4;
   --accent: #f2542d;
+  --on-accent: #ffffff;
   --danger: #b42318;
   --btn: #1c1917;
   --btn-ink: #fafaf9;
@@ -26,6 +27,7 @@
   --line: #292524;
   --field: #1f1b19;
   --accent: #ff6b45;
+  --on-accent: #0c0a09;
   --danger: #ff8a7a;
   --btn: #f5f5f4;
   --btn-ink: #0c0a09;
@@ -43,6 +45,7 @@
   --color-line: var(--line);
   --color-field: var(--field);
   --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
   --color-btn: var(--btn);
   --color-btn-ink: var(--btn-ink);
