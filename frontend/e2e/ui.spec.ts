@@ -63,10 +63,14 @@ test('home: hero, live demo, sections reveal, layout holds', async ({ page }) =>
   await expect(page).toHaveTitle(/ZipLnk/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Short links\s*that report back\./)
   await expect(page.getByRole('link', { name: /Shorten a link/ }).first()).toHaveAttribute('href', '/app')
-  // The scripted demo types into its bar: its text must change over time.
-  const demo = page.locator('[inert] .truncate').first()
+  // The scripted demo types into its bar: its text must change over time (the .invisible layer only reserves space)…
+  const demo = page.locator('[inert] > :not(.invisible) .truncate').first()
   const first = await demo.textContent()
+  const productTop = () => page.locator('#product').evaluate((e) => e.getBoundingClientRect().top + scrollY)
+  const top = await productTop()
   await expect.poll(() => demo.textContent(), { timeout: 4000 }).not.toBe(first)
+  // …without ever moving the page below it (that shift made menu jumps land under the header).
+  for (let i = 0; i < 6; i++, await page.waitForTimeout(700)) expect(await productTop()).toBe(top)
   await scrollThrough(page)
   await expectNothingLeftHidden(page)
   for (const id of ['product', 'how', 'api']) await expect(page.locator(`#${id} h2`)).toBeVisible()

@@ -86,3 +86,10 @@
   30% { transform: translateY(-3px); opacity: 0.4; }
   100% { transform: translateY(0); opacity: 1; }
 }
+
+/* Theme switch: crossfade snapshots of the old and new theme (lib/theme.ts) rather than an instant swap. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}

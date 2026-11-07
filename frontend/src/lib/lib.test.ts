@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorMessage, readCodes } from './api'
-import { age, displayUrl, hostOf, normalizeUrl, plural } from './format'
+import { age, displayUrl, hostOf, looksLikeUrl, normalizeUrl, plural } from './format'
 
 describe('format', () => {
   it('adds https:// to bare domains and leaves schemes alone', () => {
@@ -50,5 +50,12 @@ describe('api', () => {
     expect(readCodes()).toEqual([])
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
     expect(readCodes()).toEqual([])
+  })
+})
+
+describe('looksLikeUrl', () => {
+  it('accepts web addresses and rejects obvious typos', () => {
+    for (const ok of ['https://example.com/a?b=1', 'http://localhost:8000/x', 'https://sub.example.co.uk']) expect(looksLikeUrl(ok)).toBe(true)
+    for (const bad of ['https://not a url', 'https://nodot', 'javascript:alert(1)', 'ftp://x.io/f', 'https://']) expect(looksLikeUrl(bad)).toBe(false)
   })
 })

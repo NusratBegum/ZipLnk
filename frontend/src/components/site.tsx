@@ -43,7 +43,11 @@ export function Navbar() {
       menuButton.current?.focus()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    document.documentElement.style.overflow = 'hidden' // the page stays put behind the open menu
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.documentElement.style.overflow = ''
+    }
   }, [open])
 
   return (
@@ -62,7 +66,8 @@ export function Navbar() {
           <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
             <a href={GITHUB_URL}>GitHub</a>
           </Button>
-          <Button asChild size="sm" className="h-11 sm:h-8">
+          {/* On phones the open menu has its own Open app button, so the header one steps aside. */}
+          <Button asChild size="sm" className={cn('h-11 sm:h-8', open && 'max-sm:hidden')}>
             <a href="/app">Open app <ArrowIcon size={14} /></a>
           </Button>
           <button
@@ -81,6 +86,18 @@ export function Navbar() {
       <AnimatePresence>
         {open && (
           <motion.div
+            key="backdrop"
+            aria-hidden="true"
+            onClick={() => setOpen(false)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-x-0 top-14 bottom-0 bg-black/40 sm:hidden"
+          />
+        )}
+        {open && (
+          <motion.div
+            key="menu"
             id="mobile-menu"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -224,7 +241,7 @@ export function CodeSamples({ samples }: { samples: Array<keyof typeof SAMPLES> 
         </div>
         {samples.map((s) => (
           <TabsContent key={s} value={s}>
-            <pre className="overflow-x-auto px-4 pt-3.5 pb-4 font-mono text-[13px] leading-[1.7] text-muted"><code>{highlight(SAMPLES[s])}</code></pre>
+            <pre className="overflow-x-auto px-4 pt-3.5 pb-4 font-mono text-[12px] leading-[1.7] text-muted max-sm:whitespace-pre-wrap max-sm:[overflow-wrap:anywhere] sm:text-[13px]"><code>{highlight(SAMPLES[s])}</code></pre>
           </TabsContent>
         ))}
       </Tabs>

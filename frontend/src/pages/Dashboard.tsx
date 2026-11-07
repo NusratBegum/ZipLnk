@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ALIAS_RE, API_URL, MAX_HISTORY, apiAnalytics, apiShorten, readCodes, writeCodes, type ShortLink } from '../lib/api'
-import { displayUrl, normalizeUrl } from '../lib/format'
+import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { AlertIcon, ArrowIcon, LinkIcon, MoonIcon, SunIcon } from '../components/icons'
 import { CopyButton, Kbd, LinkRow, Logo, NodeRail, SPRING, Telemetry, useClipboard } from '../components/link-kit'
@@ -111,6 +111,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
     const longUrl = normalizeUrl(url)
     const customAlias = aliasOpen ? alias.trim() : ''
     if (!longUrl) return fail('url', 'Paste a URL.')
+    if (!looksLikeUrl(longUrl)) return fail('url', 'That doesn’t look like a web address. Try something like example.com/page.')
     if (customAlias && !ALIAS_RE.test(customAlias)) return fail('alias', 'Alias: 3–32 chars, a–z 0–9 - _')
 
     setBusy(true)
@@ -203,7 +204,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
                 aria-describedby={error ? messageId : undefined}
                 className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
               />
-              <span className="text-[10px] text-faint">[a-z0-9_-]{'{3,32}'}</span>
+              <span className="hidden text-[10px] text-faint sm:inline">[a-z0-9_-]{'{3,32}'}</span>
             </div>
           </div>
         </div>
@@ -287,9 +288,11 @@ function Links({ links, status, copied, onCopy }: { links: ShortLink[]; status: 
           ))}
         </ul>
       ) : links.length === 0 ? (
-        <div className="flex items-center justify-center gap-2 rounded-md border border-dashed border-line py-8 font-mono text-[11px] text-faint">
-          <span className="size-[5px] rounded-full bg-faint" aria-hidden="true" />
-          0 links
+        <div className="rounded-md border border-dashed border-line px-6 py-8 text-center">
+          <p className="text-sm font-medium">No links yet</p>
+          <p className="mx-auto mt-1 max-w-[320px] text-[13px] leading-relaxed text-muted">
+            Paste a long URL above. Its short link lands here with a live click count, saved in this browser only.
+          </p>
         </div>
       ) : (
         <motion.ul layout transition={SPRING} className="divide-y divide-line overflow-hidden rounded-md border border-line">

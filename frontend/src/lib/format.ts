@@ -4,6 +4,17 @@ export function normalizeUrl(raw: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`
 }
 
+/** Catches obvious typos before a round trip (http/https, no spaces, a host with a dot). The server still validates. */
+export function looksLikeUrl(url: string): boolean {
+  if (/\s/.test(url)) return false
+  try {
+    const { protocol, hostname } = new URL(url)
+    return (protocol === 'http:' || protocol === 'https:') && (hostname.includes('.') || hostname === 'localhost')
+  } catch {
+    return false
+  }
+}
+
 /** Compact, telemetry-style age: now, 4m, 3h, 2d, Nov 2. */
 export function age(iso: string, now: number): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))

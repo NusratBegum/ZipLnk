@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react'
 import { API_URL, type ShortLink } from '../lib/api'
 import { displayUrl } from '../lib/format'
@@ -43,9 +43,9 @@ function BarPreview({ value, caret, pressed, alias, error }: { value: string; ca
       </div>
       {alias !== undefined && (
         <div className="flex h-10 items-center border-t border-line px-3.5 font-mono text-[12px]">
-          <span className="text-faint">{API_HOST}/</span>
-          <span className="flex-1 text-ink">{alias}</span>
-          <span className="text-[10px] text-faint">[a-z0-9_-]{'{3,32}'}</span>
+          <span className="shrink-0 text-faint">{API_HOST}/</span>
+          <span className="min-w-0 flex-1 truncate text-ink">{alias}</span>
+          <span className="hidden text-[10px] text-faint sm:inline">[a-z0-9_-]{'{3,32}'}</span>
         </div>
       )}
     </div>
@@ -133,21 +133,37 @@ function LiveDemo() {
   return (
     <div className="w-full shrink-0 rounded-md border border-line bg-bg p-3 sm:p-4 lg:w-[480px]">
       <p className="sr-only">Demo: a long URL is typed and shortened, the short link is copied, and its click count rises live.</p>
-      <div ref={ref} aria-hidden="true" inert className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-[11px] text-faint">try it</span>
-          <Badge variant="live">live</Badge>
+      {/* Both layers share one grid cell: the invisible final state fixes the height, so the loop never shifts the page. */}
+      <div ref={ref} aria-hidden="true" inert className="grid *:col-start-1 *:row-start-1 *:self-start">
+        <div className="invisible">
+          <DemoFrame bar={<BarPreview value="" caret={false} pressed={false} />} tray={<TrayPreview code="py-docs" copied={false} />} rows={[SAMPLE[0]!, SAMPLE[1]!]} />
         </div>
-        <div>
-          <BarPreview value={s.result ? '' : DEMO_URL.slice(0, s.typed)} caret={!s.result} pressed={s.pressed} />
-          <AnimatePresence>{s.result && <TrayPreview code="py-docs" copied={s.copied} />}</AnimatePresence>
-        </div>
-        <ul className="divide-y divide-line overflow-hidden rounded-md border border-line">
-          <AnimatePresence initial={false}>
-            {rows.map((l) => <LinkRow key={l.short_code} link={l} now={Date.now()} copied={null} onCopy={noop} />)}
-          </AnimatePresence>
-        </ul>
+        <DemoFrame
+          bar={<BarPreview value={s.result ? '' : DEMO_URL.slice(0, s.typed)} caret={!s.result} pressed={s.pressed} />}
+          tray={<AnimatePresence>{s.result && <TrayPreview code="py-docs" copied={s.copied} />}</AnimatePresence>}
+          rows={rows}
+        />
       </div>
+    </div>
+  )
+}
+
+function DemoFrame({ bar, tray, rows }: { bar: ReactNode; tray: ReactNode; rows: ShortLink[] }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="font-mono text-[11px] text-faint">try it</span>
+        <Badge variant="live">live</Badge>
+      </div>
+      <div>
+        {bar}
+        {tray}
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-md border border-line">
+        <AnimatePresence initial={false}>
+          {rows.map((l) => <LinkRow key={l.short_code} link={l} now={Date.now()} copied={null} onCopy={noop} />)}
+        </AnimatePresence>
+      </ul>
     </div>
   )
 }
