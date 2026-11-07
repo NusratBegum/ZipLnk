@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/mockup.html"
+        ],
+        "createdAt": "2026-11-07T05:22:10.890Z",
+        "reason": "Claude: .alias is an input group whose prefix/value cells are full-height and vertically center their text in a 44px bar; not flush text"
+      }
+    ]
+  }
+}

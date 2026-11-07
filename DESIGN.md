@@ -4,7 +4,7 @@ Minimal, Bitly-style dashboard (brief-pinned). Figma mockup: https://www.figma.c
 Source of truth for tokens: `frontend/src/index.css`.
 
 - **Ground:** warm stone neutrals. Light `#FAFAF9` / surface `#FFFFFF`; dark `#0C0A09` / surface `#171412`.
-- **Ink:** `#1C1917` (light) / `#F5F5F4` (dark). Muted and faint text tiers both pass 4.5:1.
+- **Ink:** `#1C1917` (light) / `#F5F5F4` (dark). Muted and faint text tiers both pass 4.5:1 on surface and field (faint light `#736C67`).
 - **Accent:** vermilion `#F2542D` (dark `#FF6B45`). Used only for the logo mark, the live-click dot, focus rings and selection; never for body text.
 - **Primary action:** solid ink button (inverts in dark mode).
 - **Type:** Geist Variable (UI), Geist Mono Variable (short codes and URLs only). Self-hosted via @fontsource.
