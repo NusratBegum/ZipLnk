@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 const STORAGE_CODES = 'ziplnk-codes'
@@ -116,7 +117,6 @@ const SunIcon = (p) => (
     <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
   </Icon>
 )
-const PlusIcon = (p) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
 const ArrowIcon = (p) => <Icon {...p}><path d="M5 12h14M13 6l6 6-6 6" /></Icon>
 const CopyIcon = (p) => (
   <Icon {...p}>
@@ -187,7 +187,7 @@ function useClipboard(announce) {
       setCopied(text)
       announce(`Copied ${displayUrl(text)}`)
       clearTimeout(timer.current)
-      timer.current = setTimeout(() => setCopied(null), 1600)
+      timer.current = setTimeout(() => setCopied(null), 1500)
     } catch {
       announce("Couldn't copy. Select the link and copy it manually.")
     }
@@ -198,12 +198,19 @@ function useClipboard(announce) {
 
 // ---------- components ----------
 
-const MICRO = 'text-[11px] font-medium uppercase tracking-wider'
+const SPRING = { type: 'spring', stiffness: 420, damping: 30, mass: 0.8 }
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
 
 function Header({ dark, onToggleTheme }) {
   return (
     <header className="border-b border-line">
-      <div className="mx-auto flex h-14 max-w-[960px] items-center justify-between px-4 sm:px-8">
+      <div className="mx-auto flex h-14 max-w-[600px] items-center justify-between px-4">
         <a href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em]">
           <span className="flex size-6 items-center justify-center rounded-[5px] bg-ink text-bg">
             <ZMarkIcon size={15} className="[stroke-width:2.6]" />
@@ -214,7 +221,7 @@ function Header({ dark, onToggleTheme }) {
           type="button"
           onClick={onToggleTheme}
           aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="flex size-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-field hover:text-ink sm:size-9"
+          className="-mr-2 flex size-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-field hover:text-ink sm:size-9"
         >
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
@@ -223,34 +230,45 @@ function Header({ dark, onToggleTheme }) {
   )
 }
 
-function CopyButton({ text, copied, onCopy, label, className = '' }) {
+/** Copy → check morph with an emerald ripple that fades out; resets after 1.5s. */
+function CopyButton({ text, copied, onCopy, label }) {
   const done = copied === text
   return (
     <button
       type="button"
       onClick={() => onCopy(text)}
       aria-label={label}
-      className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-field hover:text-ink sm:h-8 ${className}`}
+      className={`relative isolate inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-md px-2.5 text-[12px] font-medium transition-colors duration-200 sm:h-8 sm:min-w-0 ${done ? 'bg-live/10 text-live' : 'text-muted hover:bg-field hover:text-ink'}`}
     >
-      {done ? <CheckIcon size={13} className="text-ink" /> : <CopyIcon size={13} />}
-      <span className={done ? 'text-ink' : ''}>{done ? 'Copied' : 'Copy'}</span>
+      <AnimatePresence>
+        {done && (
+          <motion.span
+            key="ripple"
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 rounded-md bg-live"
+            initial={{ opacity: 0.35, scale: 0.15 }}
+            animate={{ opacity: 0, scale: 2.4 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+          />
+        )}
+      </AnimatePresence>
+      <span className="relative grid size-[13px] place-items-center">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            key={done ? 'check' : 'copy'}
+            className="grid place-items-center"
+            initial={{ opacity: 0, scale: 0.4, rotate: done ? -60 : 0 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            exit={{ opacity: 0, scale: 0.4 }}
+            transition={SPRING}
+          >
+            {done ? <CheckIcon size={13} className="[stroke-width:2.5]" /> : <CopyIcon size={13} />}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <span className={done ? '' : 'sr-only sm:not-sr-only'}>{done ? 'Copied!' : 'Copy'}</span>
     </button>
-  )
-}
-
-function Hero() {
-  return (
-    <div className="grid gap-6 sm:grid-cols-12 sm:items-end">
-      <h1 className="text-[48px] leading-[0.92] font-semibold tracking-[-0.04em] sm:col-span-8 sm:text-[80px]">
-        Shorten
-        <br />
-        a link.
-      </h1>
-      <div className={`${MICRO} space-y-3 leading-relaxed text-muted sm:col-span-4 sm:pb-2`}>
-        <p className="max-w-[260px]">Paste a long URL. Get a short one that counts every click.</p>
-        <p className="text-faint">302 redirect · Live clicks · No signup</p>
-      </div>
-    </div>
   )
 }
 
@@ -298,16 +316,15 @@ function CommandBar({ onCreated, copied, onCopy }) {
   }
 
   const messageId = `${ids}-message`
-  const hint = error?.message ?? (aliasOpen ? '3–32 characters: letters, numbers, - and _' : 'Press Enter to shorten')
 
   return (
-    <form onSubmit={submit} noValidate className="mt-12 sm:mt-16">
-      {/* One bar: the accent line marks focus and errors, nothing else. */}
+    <form onSubmit={submit} noValidate className="relative mt-6">
+      {/* z-10 + solid bg: the result tray slides out from underneath this bar */}
       <div
-        className={`rounded-md border transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${error ? 'border-accent ring-1 ring-accent' : 'border-line-strong'}`}
+        className={`relative z-10 rounded-md border bg-bg transition-[border-color,box-shadow] duration-200 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${error ? 'border-accent ring-1 ring-accent' : 'border-line-strong'}`}
       >
-        <div className="flex h-14 items-center gap-3 pr-1.5 pl-4">
-          <LinkIcon className="shrink-0 text-faint" />
+        <div className="relative flex h-12 items-center gap-1 pr-1.5">
+          <LinkIcon size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-faint" />
           <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
           <input
             ref={urlRef}
@@ -316,24 +333,34 @@ function CommandBar({ onCreated, copied, onCopy }) {
             inputMode="url"
             autoComplete="off"
             spellCheck="false"
-            placeholder="Paste a long URL"
+            placeholder="Paste a long URL to shorten and track clicks"
             value={url}
             onChange={(e) => {
               setUrl(e.target.value)
               if (error?.field === 'url') setError(null)
             }}
             aria-invalid={error?.field === 'url'}
-            aria-describedby={messageId}
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint focus-visible:outline-none"
+            aria-describedby={error ? messageId : undefined}
+            className="h-full min-w-0 flex-1 bg-transparent pl-10 text-[14px] text-ink outline-none placeholder:text-[12px] placeholder:text-faint focus-visible:outline-none"
           />
+          <button
+            type="button"
+            onClick={() => setAliasOpen((o) => !o)}
+            aria-expanded={aliasOpen}
+            aria-controls={`${ids}-alias-panel`}
+            aria-label="Custom alias"
+            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[12px] transition-colors sm:h-8 ${aliasOpen ? 'bg-field text-ink' : 'text-faint hover:bg-field hover:text-ink'}`}
+          >
+            <span aria-hidden="true">/</span>
+            <span aria-hidden="true" className="hidden sm:inline">alias</span>
+          </button>
           <button
             type="submit"
             disabled={busy}
-            aria-label="Shorten"
-            className="inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] bg-btn text-[13px] font-medium text-btn-ink transition-opacity hover:opacity-85 disabled:cursor-progress disabled:opacity-50 sm:h-10 sm:w-auto sm:px-3.5"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md bg-neutral-100 px-4 py-2 text-xs font-semibold text-black ring-1 ring-black/5 transition-all duration-200 hover:bg-neutral-200 active:scale-[0.97] disabled:cursor-progress disabled:opacity-60 sm:h-auto dark:ring-0 dark:hover:bg-white"
           >
-            <span className="hidden sm:inline">{busy ? 'Shortening' : 'Shorten'}</span>
-            <ArrowIcon size={15} className={busy ? 'motion-safe:animate-pulse' : ''} />
+            {busy ? 'Shortening' : 'Shorten'}
+            <ArrowIcon size={13} className={busy ? 'motion-safe:animate-pulse' : ''} />
           </button>
         </div>
 
@@ -344,9 +371,9 @@ function CommandBar({ onCreated, copied, onCopy }) {
           className={`grid transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none ${aliasOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
         >
           <div className="overflow-hidden">
-            <div className="flex h-12 items-center border-t border-line pr-4 pl-4 font-mono text-[13px]">
+            <div className="flex h-11 items-center border-t border-line px-3.5 font-mono text-[12px]">
               <span className="text-faint" aria-hidden="true">{host}/</span>
-              <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias</label>
+              <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias (3–32 letters, numbers, - or _)</label>
               <input
                 ref={aliasRef}
                 id={`${ids}-alias`}
@@ -361,120 +388,139 @@ function CommandBar({ onCreated, copied, onCopy }) {
                   if (error?.field === 'alias') setError(null)
                 }}
                 aria-invalid={error?.field === 'alias'}
-                aria-describedby={messageId}
+                aria-describedby={error ? messageId : undefined}
                 className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
               />
+              <span className="hidden text-[11px] text-faint sm:inline">3–32 · a–z 0–9 - _</span>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
-        <button
-          type="button"
-          onClick={() => setAliasOpen((o) => !o)}
-          aria-expanded={aliasOpen}
-          aria-controls={`${ids}-alias-panel`}
-          className={`${MICRO} -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-muted transition-colors hover:text-ink sm:min-h-8`}
-        >
-          <PlusIcon size={12} className={`transition-transform duration-200 ease-out-expo motion-reduce:transition-none ${aliasOpen ? 'rotate-45' : ''}`} />
-          Custom alias
-        </button>
-        <p
-          id={messageId}
-          className={error ? 'inline-flex items-center gap-1.5 text-[12px] text-accent' : `${MICRO} text-faint ${aliasOpen ? '' : 'hidden sm:block'}`}
-        >
-          {error && <AlertIcon size={13} className="shrink-0" />}
-          {hint}
-        </p>
-      </div>
-
-      {result && (
-        <div className="mt-8 flex items-center justify-between gap-3 border-y border-line py-3">
-          <div className="min-w-0">
-            <p className={`${MICRO} text-faint`}>Your short link</p>
+      <AnimatePresence mode="popLayout">
+        {result && (
+          <motion.div
+            key={result.short_code}
+            initial={{ opacity: 0, y: -18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={SPRING}
+            style={{ transformOrigin: 'top center' }}
+            className="relative z-0 mx-2 -mt-px flex items-center justify-between gap-3 rounded-b-md border border-t-0 border-line bg-field/60 py-1.5 pr-1.5 pl-3.5"
+          >
             <a
               href={result.short_url}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 block truncate font-mono text-[15px] font-medium text-ink underline-offset-4 hover:underline"
+              className="min-w-0 truncate font-mono text-[13px] font-medium tracking-tight text-ink underline-offset-4 hover:underline dark:text-neutral-200"
             >
               {displayUrl(result.short_url)}
             </a>
-          </div>
-          <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(result.short_url)}`} />
-        </div>
+            <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(result.short_url)}`} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {error && (
+        <p id={messageId} className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-accent">
+          <AlertIcon size={13} className="shrink-0" />
+          {error.message}
+        </p>
       )}
     </form>
   )
 }
 
-function Clicks({ count }) {
-  // Re-keying on count replays the bump each time a new click lands.
+/** Neon live dot + count. The count nudges each time a new click lands. */
+function ClickBadge({ count }) {
   return (
-    <span key={count} className="inline-block font-mono text-[13px] font-semibold text-ink tabular-nums motion-safe:animate-[bump_450ms_var(--ease-out-expo)]">
-      {nf.format(count)}
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-live tabular-nums">
+      <span className="relative flex size-1.5" aria-hidden="true">
+        <span className="absolute inset-0 rounded-full bg-live motion-safe:animate-[neon_1.8s_cubic-bezier(0,0,0.2,1)_infinite]" />
+        <span className="relative size-1.5 rounded-full bg-live shadow-[0_0_6px_var(--live)]" />
+      </span>
+      <span key={count} className="inline-block motion-safe:animate-[bump_450ms_var(--ease-out-expo)]">
+        {clicksLabel(count)}
+      </span>
     </span>
   )
 }
 
-const REVEAL =
-  'can-hover:opacity-0 can-hover:translate-x-1 can-hover:group-hover:opacity-100 can-hover:group-hover:translate-x-0 can-hover:group-focus-within:opacity-100 can-hover:group-focus-within:translate-x-0 transition-[opacity,transform] duration-200 ease-out-expo will-change-transform motion-reduce:transition-none'
-
-function LinksTable({ links, now, copied, onCopy }) {
+/** Abstract link graph: two endpoints joined by a curve, one waypoint per link (max 3). Hover draws it in. */
+function LinkGraph({ count }) {
+  const reduce = useReducedMotion()
+  const d = 'M8 20 C 44 -4, 84 44, 124 16'
+  const bez = (t) => {
+    const p = [[8, 20], [44, -4], [84, 44], [124, 16]]
+    const m = 1 - t
+    const c = [m ** 3, 3 * m * m * t, 3 * m * t * t, t ** 3]
+    return [0, 1].map((i) => c.reduce((s, k, j) => s + k * p[j][i], 0))
+  }
+  const waypoints = Array.from({ length: Math.min(count, 3) }, (_, i) => bez((i + 1) / (Math.min(count, 3) + 1)))
   return (
-    <table className="hidden w-full table-fixed border-collapse sm:table">
-      <caption className="sr-only">Your shortened links with click counts</caption>
-      <thead>
-        <tr className={`${MICRO} border-b border-line text-left text-faint`}>
-          <th scope="col" className="w-[28%] py-2.5 pr-4 font-medium">Short link</th>
-          <th scope="col" className="py-2.5 pr-4 font-medium">Destination</th>
-          <th scope="col" className="w-[13%] py-2.5 pr-4 font-medium">Created</th>
-          <th scope="col" className="w-[9%] py-2.5 pr-4 text-right font-medium">Clicks</th>
-          <th scope="col" className="w-[88px] py-2.5"><span className="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {links.map((link) => (
-          <tr key={link.short_code} className="group border-b border-line transition-colors duration-150 hover:bg-field/70">
-            <td className="py-3 pr-4">
-              <a href={link.short_url} target="_blank" rel="noreferrer" className="block truncate font-mono text-[14px] font-medium text-ink underline-offset-4 hover:underline">
-                /{link.short_code}
-              </a>
-            </td>
-            <td className="truncate py-3 pr-4 text-[13px] text-muted" title={link.long_url}>{displayUrl(link.long_url)}</td>
-            <td className="py-3 pr-4 text-[12px] text-faint"><time dateTime={link.created_at}>{relativeTime(link.created_at, now)}</time></td>
-            <td className="py-3 pr-4 text-right"><Clicks count={link.click_count} /></td>
-            <td className="py-2 text-right">
-              <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`}
-                className={copied === link.short_url ? '' : REVEAL} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <motion.svg
+      width="132" height="36" viewBox="0 0 132 36" fill="none" aria-hidden="true"
+      initial="rest" animate="rest" whileHover="hover"
+      className="text-faint"
+    >
+      <path d={d} stroke="var(--line-strong)" strokeWidth="1" strokeDasharray="2 3" />
+      <motion.path
+        d={d} stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
+        variants={{ rest: { pathLength: 0.32 }, hover: { pathLength: 1 } }}
+        transition={{ duration: reduce ? 0 : 0.7, ease: [0.16, 1, 0.3, 1] }}
+      />
+      {waypoints.map(([x, y], i) => (
+        <motion.circle key={i} cx={x} cy={y} r="2" fill="var(--bg)" stroke="currentColor" strokeWidth="1"
+          variants={{ rest: { scale: 1 }, hover: { scale: 1.5 } }} transition={{ ...SPRING, delay: reduce ? 0 : 0.08 * i }} style={{ transformOrigin: `${x}px ${y}px` }} />
+      ))}
+      <circle cx="8" cy="20" r="3" fill="var(--ink)" />
+      <circle cx="124" cy="16" r="3" fill="var(--ink)" />
+      {!reduce && count > 0 && (
+        <circle r="1.75" fill="var(--live)">
+          <animateMotion dur="2.6s" repeatCount="indefinite" path={d} keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1" />
+        </circle>
+      )}
+    </motion.svg>
   )
 }
 
-function LinksList({ links, now, copied, onCopy }) {
+function Favicon({ url }) {
+  const host = hostOf(url)
   return (
-    <ul className="border-t border-line sm:hidden">
-      {links.map((link) => (
-        <li key={link.short_code} className="border-b border-line py-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <a href={link.short_url} target="_blank" rel="noreferrer" className="min-w-0 truncate font-mono text-[14px] font-medium text-ink">
-              /{link.short_code}
-            </a>
-            <span className="shrink-0 text-[12px] text-faint"><Clicks count={link.click_count} /> {link.click_count === 1 ? 'click' : 'clicks'}</span>
-          </div>
-          <p className="mt-1 truncate text-[13px] text-muted" title={link.long_url}>{displayUrl(link.long_url)}</p>
-          <div className="-mb-1.5 flex items-center justify-between">
-            <time dateTime={link.created_at} className={`${MICRO} text-faint`}>{relativeTime(link.created_at, now)}</time>
-            <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`} className="-mr-2.5" />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-field font-mono text-[12px] font-semibold text-muted uppercase">
+      {host.charAt(0)}
+    </span>
+  )
+}
+
+function LinkCard({ link, now, copied, onCopy }) {
+  return (
+    <motion.li
+      layout
+      initial={{ opacity: 0, y: -10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={SPRING}
+      title={`Created ${relativeTime(link.created_at, now).toLowerCase()}`}
+      className="flex items-center gap-3 rounded-md border border-line py-2 pr-1.5 pl-2.5 transition-colors duration-200 hover:border-line-strong hover:bg-field/50"
+    >
+      <Favicon url={link.long_url} />
+      <div className="min-w-0 flex-1">
+        <a
+          href={link.short_url}
+          target="_blank"
+          rel="noreferrer"
+          className="block truncate font-mono text-[13px] font-medium tracking-tight text-ink underline-offset-4 hover:underline dark:text-neutral-200"
+        >
+          /{link.short_code}
+        </a>
+        <span className="block truncate text-[12px] text-neutral-500 dark:text-faint" title={link.long_url}>
+          {displayUrl(link.long_url)}
+        </span>
+      </div>
+      <ClickBadge count={link.click_count} />
+      <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} label={`Copy ${displayUrl(link.short_url)}`} />
+    </motion.li>
   )
 }
 
@@ -487,14 +533,17 @@ function History({ links, status, copied, onCopy }) {
   const total = links.reduce((sum, l) => sum + l.click_count, 0)
 
   return (
-    <section aria-labelledby="history-heading" className="mt-20 sm:mt-28">
-      <div className="mb-3 flex items-baseline justify-between gap-4">
-        <h2 id="history-heading" className={`${MICRO} text-ink`}>Your links</h2>
-        {links.length > 0 && (
-          <p className={`${MICRO} text-muted tabular-nums`}>
-            {nf.format(links.length)} {links.length === 1 ? 'link' : 'links'} · {clicksLabel(total)}
-          </p>
-        )}
+    <section aria-labelledby="history-heading" className="mt-14">
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <div>
+          <h2 id="history-heading" className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Your links</h2>
+          {links.length > 0 && (
+            <p className="text-[11px] text-faint tabular-nums">
+              {nf.format(links.length)} {links.length === 1 ? 'link' : 'links'} · {clicksLabel(total)}
+            </p>
+          )}
+        </div>
+        <LinkGraph count={links.length} />
       </div>
 
       {status === 'error' && (
@@ -504,26 +553,28 @@ function History({ links, status, copied, onCopy }) {
       )}
 
       {status === 'loading' && links.length === 0 ? (
-        <div className="border-t border-line" aria-busy="true" aria-label="Loading your links">
+        <ul className="space-y-2" aria-busy="true" aria-label="Loading your links">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="flex items-center gap-6 border-b border-line py-4">
-              <span className="h-3 w-24 rounded-sm bg-field motion-safe:animate-pulse" />
+            <li key={i} className="flex items-center gap-3 rounded-md border border-line p-2.5">
+              <span className="size-8 rounded-md bg-field motion-safe:animate-pulse" />
               <span className="h-3 flex-1 rounded-sm bg-field motion-safe:animate-pulse" />
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : links.length === 0 ? (
-        <div className="border-y border-line py-12">
-          <p className="text-[14px] font-medium text-ink">No links yet</p>
-          <p className="mt-1 text-[13px] text-muted">Shorten one above and it shows up here with a live click count.</p>
-        </div>
+        <p className="rounded-md border border-dashed border-line px-4 py-8 text-center text-[12px] text-faint">
+          No links yet. Shortened links appear here with live click counts.
+        </p>
       ) : (
-        <>
-          <LinksTable links={links} now={now} copied={copied} onCopy={onCopy} />
-          <LinksList links={links} now={now} copied={copied} onCopy={onCopy} />
-        </>
+        <ul className="space-y-2">
+          <AnimatePresence initial={false}>
+            {links.map((link) => (
+              <LinkCard key={link.short_code} link={link} now={now} copied={copied} onCopy={onCopy} />
+            ))}
+          </AnimatePresence>
+        </ul>
       )}
-      <p className={`${MICRO} mt-4 text-faint`}>Only links created in this browser are shown</p>
+      <p className="mt-4 text-[11px] text-faint">Only links created in this browser are shown.</p>
     </section>
   )
 }
@@ -547,8 +598,8 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-bg font-sans text-ink">
       <Header dark={dark} onToggleTheme={toggleTheme} />
-      <main className="mx-auto max-w-[960px] px-4 pt-14 pb-16 sm:px-8 sm:pt-24 sm:pb-24">
-        <Hero />
+      <main className="mx-auto max-w-[600px] px-4 pt-16 pb-16 sm:pt-24">
+        <h1 className="text-[32px] leading-none font-semibold tracking-[-0.04em] sm:text-[40px]">Shorten a link.</h1>
         <CommandBar onCreated={onCreated} copied={copied} onCopy={copy} />
         <History links={links} status={status} copied={copied} onCopy={copy} />
       </main>
