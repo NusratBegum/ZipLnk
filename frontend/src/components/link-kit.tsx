@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react'
 import type { ShortLink } from '../lib/api'
-import { age, displayUrl, hostOf, plural } from '../lib/format'
+import { age, displayUrl, hostOf, isExpired, plural } from '../lib/format'
 import { CheckIcon, CopyIcon, ZMarkIcon } from './icons'
 
 // Shared by the dashboard and the marketing site, so previews render the real components.
@@ -145,8 +145,24 @@ export function NodeRail({ nodes }: { nodes: number }) {
   )
 }
 
-/** One row of the divided Links panel. `layout` makes prepends cascade existing rows down. */
-export function LinkRow({ link, now, copied, onCopy }: { link: ShortLink; now: number; copied: string | null; onCopy: (t: string) => void }) {
+/** One row of the divided Links panel. `layout` makes prepends cascade existing rows down.
+ *  With `onOpen` (the dashboard) the row opens the details sheet; without it (site previews) it is a plain link. */
+export function LinkRow({ link, now, copied, onCopy, onOpen }: { link: ShortLink; now: number; copied: string | null; onCopy: (t: string) => void; onOpen?: (code: string) => void }) {
+  const body = (
+    <>
+      <FileGlyph url={link.long_url} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate font-mono text-[13px] font-medium tracking-tight text-ink underline-offset-4 group-hover:underline dark:text-neutral-200">
+          /{link.short_code}
+        </span>
+        <span className="block truncate text-[12px] text-neutral-500 dark:text-faint" title={link.long_url}>
+          {displayUrl(link.long_url)}
+        </span>
+      </span>
+    </>
+  )
+  // Glyph + code + URL form one target: a ~49px tap target on touch screens.
+  const target = 'group flex min-w-0 flex-1 items-center gap-3 py-2'
   return (
     <motion.li
       layout
@@ -156,22 +172,19 @@ export function LinkRow({ link, now, copied, onCopy }: { link: ShortLink; now: n
       transition={SPRING}
       className="flex items-center gap-3 bg-bg pr-1.5 pl-3 transition-colors duration-150 hover:bg-field"
     >
-      {/* Glyph + code + URL form one link: a ~49px tap target on touch screens. */}
-      <a href={link.short_url} target="_blank" rel="noreferrer" className="group flex min-w-0 flex-1 items-center gap-3 py-2">
-        <FileGlyph url={link.long_url} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-mono text-[13px] font-medium tracking-tight text-ink underline-offset-4 group-hover:underline dark:text-neutral-200">
-            /{link.short_code}
-          </span>
-          <span className="block truncate text-[12px] text-neutral-500 dark:text-faint" title={link.long_url}>
-            {displayUrl(link.long_url)}
-          </span>
-        </span>
-      </a>
+      {onOpen ? (
+        <button type="button" onClick={() => onOpen(link.short_code)} aria-haspopup="dialog" className={target}>{body}</button>
+      ) : (
+        <a href={link.short_url} target="_blank" rel="noreferrer" className={target}>{body}</a>
+      )}
       <time dateTime={link.created_at} className="hidden w-10 shrink-0 text-right font-mono text-[11px] text-faint sm:block">
         {age(link.created_at, now)}
       </time>
-      <Telemetry count={link.click_count} unit="click" />
+      {isExpired(link.expires_at, now) ? (
+        <span className="shrink-0 font-mono text-[11px] text-faint">expired</span>
+      ) : (
+        <Telemetry count={link.click_count} unit="click" />
+      )}
       <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} />
     </motion.li>
   )

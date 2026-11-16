@@ -50,8 +50,10 @@ async function expectTouchTargets(page: Page) {
   if (!isMobile(page)) return
   const small = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('a, button, [role=tab], input')]
-      .filter((e) => e.offsetParent && !e.closest('[inert], footer') && e.getBoundingClientRect().height < 44)
-      .map((e) => `${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24)}: ${Math.round(e.getBoundingClientRect().height)}px`),
+      // A visually hidden radio is tapped through its label, so measure the label.
+      .map((e) => [e, (e.closest('label') ?? e).getBoundingClientRect().height] as const)
+      .filter(([e, h]) => e.offsetParent && !e.closest('[inert], footer') && h < 44)
+      .map(([e, h]) => `${(e.getAttribute('aria-label') ?? e.textContent ?? e.id).trim().slice(0, 24)}: ${Math.round(h)}px`),
   )
   expect(small, 'interactive elements under 44px on mobile').toEqual([])
 }
@@ -168,8 +170,8 @@ test('app: alias conflict and invalid URL show inline, accessible errors', async
   await request.post(`${API}/api/v1/shorten`, { data: { long_url: 'https://example.com', custom_alias: alias } })
   await page.goto('/app')
   await page.getByLabel('Long URL').fill('https://example.com/taken')
-  await page.getByRole('button', { name: 'Custom alias' }).click()
-  await expect(page.getByRole('button', { name: 'Custom alias' })).toHaveAttribute('aria-expanded', 'true')
+  await page.getByRole('button', { name: 'Link options' }).click()
+  await expect(page.getByRole('button', { name: 'Link options' })).toHaveAttribute('aria-expanded', 'true')
   const aliasInput = page.getByLabel(/Custom alias \(/)
   await aliasInput.fill(alias)
   await aliasInput.press('Enter')
@@ -182,6 +184,42 @@ test('app: alias conflict and invalid URL show inline, accessible errors', async
   await page.getByLabel('Long URL').press('Enter')
   await expect(page.getByLabel('Long URL')).toHaveAttribute('aria-invalid', 'true')
   await expect(page.locator('form p.text-accent')).toBeVisible()
+})
+
+test('app: expiry option, details sheet with QR download, remove and undo', async ({ page }, info) => {
+  await page.goto('/app')
+  await page.getByLabel('Long URL').fill(`example.com/sheet/${info.project.name}/${uid()}`)
+  await page.getByRole('button', { name: 'Link options' }).click()
+  const week = page.getByRole('radio', { name: '7 days' })
+  await week.locator('..').click() // the visible label, like a user
+  await expect(week).toBeChecked()
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${API}/api/v1/shorten`),
+    page.getByLabel('Long URL').press('Enter'),
+  ])
+  const link = await res.json()
+  expect(Math.round((Date.parse(link.expires_at) - Date.now()) / 86_400_000)).toBe(7)
+
+  // Tapping the row opens the sheet: QR, expiry, actions.
+  await page.locator('main li').filter({ hasText: `/${link.short_code}` }).getByRole("button", { name: new RegExp(`^/${link.short_code}`) }).click()
+  const sheet = page.getByRole('dialog', { name: `/${link.short_code}` })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('img', { name: /QR code for/ })).toBeVisible()
+  await expect(sheet).toContainText('Expires in 7 days')
+  const [download] = await Promise.all([page.waitForEvent('download'), sheet.getByRole('button', { name: 'Download QR' }).click()])
+  expect(download.suggestedFilename()).toBe(`ziplnk-${link.short_code}.png`)
+  await expectTouchTargets(page)
+
+  // Remove clears it from this browser only; Undo brings it back in place.
+  await sheet.getByRole('button', { name: 'Remove' }).click()
+  await expect(sheet).toBeHidden()
+  const row = page.locator('main li').filter({ hasText: `/${link.short_code}` })
+  await expect(row).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(row).toBeVisible()
+  await page.reload()
+  await expect(row).toBeVisible()
+  await expectNoHorizontalScroll(page)
 })
 
 test('app: landing CTA hands its URL to the app, "/" focuses the bar', async ({ page }) => {

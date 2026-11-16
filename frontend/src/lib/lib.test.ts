@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorMessage, readCodes } from './api'
-import { age, displayUrl, hostOf, looksLikeUrl, normalizeUrl, plural } from './format'
+import { age, displayUrl, expiryLabel, hostOf, isExpired, looksLikeUrl, normalizeUrl, plural } from './format'
 
 describe('format', () => {
   it('adds https:// to bare domains and leaves schemes alone', () => {
@@ -57,5 +57,18 @@ describe('looksLikeUrl', () => {
   it('accepts web addresses and rejects obvious typos', () => {
     for (const ok of ['https://example.com/a?b=1', 'http://localhost:8000/x', 'https://sub.example.co.uk']) expect(looksLikeUrl(ok)).toBe(true)
     for (const bad of ['https://not a url', 'https://nodot', 'javascript:alert(1)', 'ftp://x.io/f', 'https://']) expect(looksLikeUrl(bad)).toBe(false)
+  })
+})
+
+describe('expiry', () => {
+  const now = Date.parse('2026-11-16T12:00:00Z')
+  it('labels never, soon, later and past', () => {
+    expect(expiryLabel(null, now)).toBe('Never expires')
+    expect(expiryLabel('2026-11-17T00:00:00Z', now)).toBe('Expires within a day')
+    expect(expiryLabel('2026-11-23T12:00:00Z', now)).toBe('Expires in 7 days')
+    expect(expiryLabel('2026-11-23T12:00:30Z', now - 30_000)).toBe('Expires in 7 days') // stale clock
+    expect(expiryLabel('2026-11-17T22:00:00Z', now)).toBe('Expires in 1 day')
+    expect(expiryLabel('2026-11-16T11:59:59Z', now)).toBe('Expired')
+    expect(isExpired(null, now)).toBe(false)
   })
 })

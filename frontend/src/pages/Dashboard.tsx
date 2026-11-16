@@ -5,11 +5,16 @@ import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { AlertIcon, ArrowIcon, LinkIcon, MoonIcon, SunIcon } from '../components/icons'
 import { CopyButton, Kbd, LinkRow, Logo, NodeRail, SPRING, Telemetry, useClipboard } from '../components/link-kit'
+import { LinkSheet } from '../components/link-sheet'
+import { Button } from '../components/ui/button'
 
 type Field = 'url' | 'alias'
 type FieldError = { field: Field; message: string }
 type LoadStatus = 'idle' | 'loading' | 'ok' | 'error'
 const POLL_MS = 5000
+// [days, visible label, spoken label]: compact labels keep the row on one line at 320px.
+const EXPIRY: Array<[number | null, string, string]> = [[null, 'never', 'Never expires'], [1, '1d', '1 day'], [7, '7d', '7 days'], [30, '30d', '30 days']]
+const UNDO_MS = 6000
 
 /** Keeps click counts live: polls while the tab is visible, refreshes immediately on return. */
 function useAnalytics(codes: string[]): { links: ShortLink[]; status: LoadStatus } {
@@ -78,7 +83,8 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   // The landing page's final CTA submits here as /app?url=…
   const [url, setUrl] = useState(() => new URLSearchParams(window.location.search).get('url') ?? '')
   const [alias, setAlias] = useState('')
-  const [aliasOpen, setAliasOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const [expiry, setExpiry] = useState<number | null>(null) // days; kept between links
   const [error, setError] = useState<FieldError | null>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ShortLink | null>(null)
@@ -101,7 +107,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   }, [])
 
   function fail(field: Field, message: string) {
-    if (field === 'alias') setAliasOpen(true)
+    if (field === 'alias') setOptionsOpen(true)
     setError({ field, message })
     ;(field === 'alias' ? aliasRef : urlRef).current?.focus()
   }
@@ -109,7 +115,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const longUrl = normalizeUrl(url)
-    const customAlias = aliasOpen ? alias.trim() : ''
+    const customAlias = optionsOpen ? alias.trim() : ''
     if (!longUrl) return fail('url', 'Paste a URL.')
     if (!looksLikeUrl(longUrl)) return fail('url', 'That doesn’t look like a web address. Try something like example.com/page.')
     if (customAlias && !ALIAS_RE.test(customAlias)) return fail('alias', 'Alias: 3–32 chars, a–z 0–9 - _')
@@ -117,7 +123,8 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
     setBusy(true)
     setError(null)
     try {
-      const link = await apiShorten({ long_url: longUrl, ...(customAlias ? { custom_alias: customAlias } : {}) })
+      const days = optionsOpen ? expiry : null
+      const link = await apiShorten({ long_url: longUrl, ...(customAlias ? { custom_alias: customAlias } : {}), ...(days ? { expires_in_days: days } : {}) })
       setResult(link)
       setUrl('')
       setAlias('')
@@ -158,13 +165,13 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
           />
           <button
             type="button"
-            onClick={() => setAliasOpen((o) => !o)}
-            aria-expanded={aliasOpen}
-            aria-controls={`${ids}-alias-panel`}
-            aria-label="Custom alias"
-            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[11px] transition-colors sm:h-8 ${aliasOpen ? 'bg-field text-ink' : 'text-faint hover:bg-field hover:text-ink'}`}
+            onClick={() => setOptionsOpen((o) => !o)}
+            aria-expanded={optionsOpen}
+            aria-controls={`${ids}-options`}
+            aria-label="Link options"
+            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[11px] transition-colors sm:h-8 ${optionsOpen ? 'bg-field text-ink' : 'text-faint hover:bg-field hover:text-ink'}`}
           >
-            /alias
+            options
           </button>
           <button
             type="submit"
@@ -179,12 +186,12 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
 
         {/* grid-rows 0fr→1fr animates to the panel's natural height without measuring it */}
         <div
-          id={`${ids}-alias-panel`}
-          inert={!aliasOpen}
-          className={`grid transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none ${aliasOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+          id={`${ids}-options`}
+          inert={!optionsOpen}
+          className={`grid transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none ${optionsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
         >
           <div className="overflow-hidden">
-            <div className="flex h-10 items-center border-t border-line px-3.5 font-mono text-[12px]">
+            <div className="flex h-12 items-center border-t border-line px-3.5 font-mono text-[12px] sm:h-10">
               <span className="text-faint" aria-hidden="true">{host}/</span>
               <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias (3–32 letters, numbers, - or _)</label>
               <input
@@ -202,9 +209,18 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
                 }}
                 aria-invalid={error?.field === 'alias'}
                 aria-describedby={error ? messageId : undefined}
-                className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
+                className="min-w-0 flex-1 self-stretch bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
               />
               <span className="hidden text-[10px] text-faint sm:inline">[a-z0-9_-]{'{3,32}'}</span>
+            </div>
+            <div role="radiogroup" aria-label="Expires" className="flex min-h-10 items-center gap-1 border-t border-line pr-1.5 pl-3.5 font-mono text-[12px]">
+              <span className="mr-auto text-faint" aria-hidden="true">expires</span>
+              {EXPIRY.map(([days, label, spoken]) => (
+                <label key={label} className="inline-flex h-11 cursor-pointer items-center rounded-md px-2.5 text-faint transition-colors hover:text-ink has-checked:bg-field has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent sm:h-7">
+                  <input type="radio" name={`${ids}-expiry`} checked={expiry === days} onChange={() => setExpiry(days)} aria-label={spoken} className="sr-only" />
+                  {label}
+                </label>
+              ))}
             </div>
           </div>
         </div>
@@ -254,12 +270,9 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   )
 }
 
-function Links({ links, status, copied, onCopy }: { links: ShortLink[]; status: LoadStatus; copied: string | null; onCopy: (t: string) => void }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(id)
-  }, [])
+type LinksProps = { links: ShortLink[]; status: LoadStatus; now: number; copied: string | null; onCopy: (t: string) => void; onOpen: (code: string) => void }
+
+function Links({ links, status, now, copied, onCopy, onOpen }: LinksProps) {
   const total = links.reduce((sum, l) => sum + l.click_count, 0)
 
   return (
@@ -298,7 +311,7 @@ function Links({ links, status, copied, onCopy }: { links: ShortLink[]; status: 
         <motion.ul layout transition={SPRING} className="divide-y divide-line overflow-hidden rounded-md border border-line">
           <AnimatePresence initial={false}>
             {links.map((link) => (
-              <LinkRow key={link.short_code} link={link} now={now} copied={copied} onCopy={onCopy} />
+              <LinkRow key={link.short_code} link={link} now={now} copied={copied} onCopy={onCopy} onOpen={onOpen} />
             ))}
           </AnimatePresence>
         </motion.ul>
@@ -313,6 +326,36 @@ export default function Dashboard() {
   const { links, status } = useAnalytics(codes) // re-fetches when codes change
   const [announcement, setAnnouncement] = useState('')
   const [copied, copy] = useClipboard(setAnnouncement)
+  const [now, setNow] = useState(() => Date.now())
+  const [openCode, setOpenCode] = useState<string | null>(null)
+  const [undo, setUndo] = useState<{ code: string; index: number } | null>(null)
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+  useEffect(() => {
+    if (!undo) return
+    const id = window.setTimeout(() => setUndo(null), UNDO_MS)
+    return () => window.clearTimeout(id)
+  }, [undo])
+
+  const saveCodes = (next: string[]) => {
+    setCodes(next)
+    writeCodes(next)
+  }
+  const remove = (code: string) => {
+    setOpenCode(null)
+    saveCodes(codes.filter((c) => c !== code))
+    setUndo({ code, index: codes.indexOf(code) })
+    setAnnouncement(`Removed /${code} from your list`)
+  }
+  const restore = () => {
+    if (!undo) return
+    saveCodes([...codes.slice(0, undo.index), undo.code, ...codes.slice(undo.index)])
+    setAnnouncement(`Restored /${undo.code}`)
+    setUndo(null)
+  }
 
   const onCreated = (link: ShortLink) => {
     setAnnouncement(`Short link created: ${displayUrl(link.short_url)}`)
@@ -329,8 +372,31 @@ export default function Dashboard() {
       <main className="mx-auto max-w-[640px] px-4 pt-16 pb-16 sm:pt-24">
         <h1 className="mb-6 text-[32px] leading-none font-bold tracking-tighter sm:text-[40px]">Shorten a link.</h1>
         <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
-        <Links links={links} status={status} copied={copied} onCopy={(t) => void copy(t)} />
+        <Links links={links} status={status} now={now} copied={copied} onCopy={(t) => void copy(t)} onOpen={setOpenCode} />
       </main>
+      <LinkSheet
+        link={links.find((l) => l.short_code === openCode) ?? null}
+        now={now}
+        copied={copied}
+        onCopy={(t) => void copy(t)}
+        onClose={() => setOpenCode(null)}
+        onRemove={remove}
+        announce={setAnnouncement}
+      />
+      <AnimatePresence>
+        {undo && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={SPRING}
+            className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-[400px] items-center justify-between gap-3 rounded-md border border-line-strong bg-bg py-1.5 pr-1.5 pl-4 text-[13px]"
+          >
+            <span className="truncate">Removed <span className="font-mono">/{undo.code}</span></span>
+            <Button variant="ghost" className="h-11 sm:h-8" onClick={restore}>Undo</Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <p role="status" aria-atomic="true" className="sr-only">{announcement}</p>
     </div>
   )

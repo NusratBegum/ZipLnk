@@ -26,6 +26,7 @@ export interface ApiErrorBody {
 export interface ShortenPayload {
   long_url: string
   custom_alias?: string
+  expires_in_days?: number
 }
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')

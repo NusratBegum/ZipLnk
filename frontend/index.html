@@ -3,9 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="ZipLnk: shorten a link and count every click." />
+    <meta name="description" content="Paste a URL, get a 6-character link, and watch every click land as it happens. No account needed." />
     <title>ZipLnk</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <!-- Link previews (LinkedIn, Slack, X). Absolute URLs: crawlers don't resolve relative ones. Update with a custom domain. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ZipLnk" />
+    <meta property="og:url" content="https://ziplnk-eight.vercel.app/" />
+    <meta property="og:title" content="ZipLnk · short links that report back" />
+    <meta property="og:description" content="Paste a URL, get a 6-character link, and watch every click land as it happens. No account needed." />
+    <meta property="og:image" content="https://ziplnk-eight.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ZipLnk: short links that report back." />
+    <meta name="twitter:card" content="summary_large_image" />
     <script>
       // Apply the saved/system theme before paint so there is no light flash in dark mode.
       try {
