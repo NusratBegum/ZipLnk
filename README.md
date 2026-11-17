@@ -1,13 +1,94 @@
 # ZipLnk
 
-A URL shortener in the spirit of Bitly: paste a long URL, get a short `/{code}` link that 302-redirects and counts every click.
+[![CI](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml)
+[![Uptime](https://github.com/NusratBegum/ZipLnk/actions/workflows/keepalive.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/keepalive.yml)
+[![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0b0b0d)](https://ziplnk-eight.vercel.app)
+[![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-047857)](https://ziplnk.fastapicloud.dev/docs)
 
-- **Backend:** FastAPI, SQLModel (async SQLAlchemy), Pydantic v2, PyTest. SQLite locally, Supabase Postgres in production.
-- **Frontend:** React 19 + TypeScript (strict), Vite, Tailwind CSS v4, shadcn/ui (Button, Badge, Tabs on Radix), Motion. Landing page, dashboard, API reference and 404 page; dark/light mode, live click counts.
-- **Live:** site https://ziplnk-eight.vercel.app · API https://ziplnk.fastapicloud.dev ([docs](https://ziplnk.fastapicloud.dev/docs))
-- **Design:** [Figma](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan) is the source of truth; tokens and rules in `DESIGN.md`.
+**Short links that report back.** Paste a URL, get a 6-character link, and watch every click land as it happens. No account, no tracking pixels: a 302 and a counter.
 
-## Run it
+**[Try it live →](https://ziplnk-eight.vercel.app/app)** · [Landing page](https://ziplnk-eight.vercel.app) · [API reference](https://ziplnk-eight.vercel.app/reference) · [Figma](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+  <img alt="ZipLnk landing page: the headline 'Short links that report back.' next to a live demo of a link being shortened" src="docs/hero-light.png">
+</picture>
+
+## What it does
+
+- **Shorten** any http(s) URL into a random 6-character code, or pick your own alias.
+- **Watch clicks arrive live:** the dashboard refreshes counts every 5 seconds while the tab is open.
+- **Share anywhere:** copy in one tap, or download a print-ready QR code.
+- **Set an expiry** (1, 7 or 30 days); expired links stop redirecting.
+- **No sign-up:** your list lives in your browser, and the API only answers for codes you already hold.
+- **Script it:** the app is a client of the same public JSON API.
+
+<p align="center"><img alt="Demo: a URL is typed and shortened, the link is copied, two clicks arrive live, and the link's QR sheet opens" src="docs/demo.gif" width="720"></p>
+
+Built mobile-first: every page is checked at phone size in CI, with 44px touch targets.
+
+<img alt="ZipLnk on a phone: the landing page, the app with two links, and the link details sheet with its QR code" src="docs/mobile.png">
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U([Browser]) -- "pages: /, /app, /reference" --> V["Vercel<br/>React 19 + Vite static build"]
+  U -- "POST /api/v1/shorten<br/>GET /api/v1/analytics" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
+  U -- "GET /code" --> A
+  A -- "302 Location" --> U
+  A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls table, RLS on")]
+  G["GitHub Actions"] -. "CI on every push<br/>uptime ping every 6h" .-> A
+```
+
+| Layer | Stack |
+|---|---|
+| Frontend | React 19, TypeScript (strict), Vite, Tailwind CSS v4, shadcn/ui on Radix, Motion |
+| Backend | FastAPI, SQLModel (async SQLAlchemy), Pydantic v2, uv |
+| Data | Supabase Postgres (SQLite locally and in tests) |
+| Quality | PyTest, Vitest, Playwright, GitHub Actions |
+| Hosting | Vercel (site), FastAPI Cloud (API), Supabase (database) |
+
+## Engineering decisions
+
+**One query per redirect.** A click runs `UPDATE urls SET click_count = click_count + 1 WHERE short_code = ? AND not expired RETURNING long_url`. One indexed round trip both counts the click and finds the destination, and the in-SQL increment never loses a click under concurrency (an e2e test fires 20 clicks at once and expects exactly 21).
+
+**302, not 301.** Browsers cache a 301 and skip the server next time, so repeat clicks would go uncounted. Every redirect is a 302 with `Cache-Control: no-store`.
+
+**Collisions are the database's job.** Codes are 6 random Base62 characters from `secrets` (62⁶ ≈ 56.8 billion). A unique index decides; on a collision the insert fails atomically and the API retries with a new code (5 attempts, then `503`). A taken custom alias is a clean `409`, never a silent overwrite.
+
+**Privacy without accounts.** There is no "list everything" endpoint: analytics requires the codes you ask about, and your list of codes lives in your browser's storage.
+
+**Least privilege in production.** The API connects as `ziplnk_app`, a role that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
+
+**Abuse limits.** Creates are rate-limited per client (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
+
+**Incident: the API hung on its first quiet week.** Supabase's free tier paused the database after a week without traffic, and the API hung for two minutes per request (HTTP 524). Two fixes followed:
+- **Fail fast:** database connections now time out after 10 seconds, so a request gets an error instead of hanging.
+- **Uptime workflow:** a scheduled job queries the database every 6 hours. That keeps it awake, and a failed run emails the maintainer.
+
+**No layout shift.** The landing page's looping demo once grew and shrank as it played, pushing the page and making menu jumps land under the header. It now reserves its final size, and an e2e test fails if anything below it moves.
+
+**Accessible by default.**
+- Touch targets are at least 44px on phones, enforced in tests.
+- Motion respects `prefers-reduced-motion`.
+- The details sheet is a native `<dialog>`, which gives focus trapping, Esc and focus return for free.
+- Status changes are announced to screen readers.
+- Light and dark themes switch with a crossfade.
+
+## Tests
+
+| Suite | Tool | Covers | Count |
+|---|---|---|---|
+| API and data layer | PyTest | shorten, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, privacy, hosted-Postgres URL handling | 25 |
+| Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 7 |
+| End to end | Playwright, real Chromium | API contract, CORS and privacy rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, QR download, remove and undo, no console errors, no sideways scroll, touch-target sizes, rate limiting | 40 |
+
+CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data.
+
+## Run it locally
+
+Needs Python 3.13+ with [uv](https://docs.astral.sh/uv/), and Node 22+.
 
 ```bash
 cd backend && uv sync && uv run fastapi dev
@@ -17,9 +98,7 @@ cd backend && uv sync && uv run fastapi dev
 cd frontend && npm install && npm run dev
 ```
 
-Open http://localhost:5173 (landing), `/app` (dashboard), `/reference` (API reference). OpenAPI docs at http://localhost:8000/docs.
-
-## Test it
+Open http://localhost:5173 (landing), `/app` (the app), `/reference` (API reference). Interactive API docs are at http://localhost:8000/docs. Configuration lives in `backend/.env.example`.
 
 ```bash
 cd backend && uv run pytest
@@ -33,73 +112,60 @@ cd frontend && npm test
 cd frontend && npm run e2e
 ```
 
-- **`pytest`:** API, data layer, collisions, rate limiter.
-- **`npm test`:** Vitest unit tests for the frontend helpers.
-- **`npm run e2e`:** Playwright, real Chromium. It starts an isolated API (fresh SQLite, port 8001) and the Vite app (port 5174), then runs:
-  - **api:** contract, redirects, click counting, validation, privacy, CORS, docs
-  - **desktop** (1440×900) and **mobile** (Pixel 7): every page, the full shorten → copy → live click flow, errors, navigation, theme, no console errors, no horizontal scroll, ≥44px touch targets
-  - **rate-limit:** runs last, because it exhausts the per-client budget
-
-There are no accounts yet, so there is no login to test. The suite covers the access rules that exist instead: only the frontend origin passes CORS, analytics answers only for codes the caller already holds, and creates are rate-limited.
-
-## Deploy
-
-- **Frontend → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` is set in the project and baked in at build time; `vercel.json` rewrites every path to `index.html` so `/app`, `/reference` and `/not-found` load.
-- **Backend → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Env: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, plus `DATABASE_URL` from the Supabase integration. `DATABASE_USER` / `DATABASE_PASSWORD` (secret) swap its credentials for the least-privilege `ziplnk_app` role.
-- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: `backend/supabase/0001_create_urls.sql`.
-
 ## API
 
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` link. `409` alias taken, `422` invalid input, `429` over the per-client limit (30/min by default, `Retry-After` header). |
-| `GET` | `/api/v1/analytics?codes=a&codes=b` | Click counts for the given codes (required, up to 100), newest first. Never lists links it was not asked about. |
-| `GET` | `/{short_code}` | `302` to the long URL and counts the click. Unknown or expired: browsers are redirected to the site's `/not-found` page, API clients get a JSON `404`. |
+| `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` with the link. `409` alias taken, `422` invalid input, `429` over the per-client limit (`Retry-After` header). |
+| `GET` | `/api/v1/analytics?codes=a&codes=b` | Click counts for the given codes (required, up to 100), newest first. Never lists links it wasn't asked about. |
+| `GET` | `/{short_code}` | `302` to the long URL and counts the click. Unknown or expired: browsers go to the site's not-found page, API clients get a JSON `404`. |
 | `GET` | `/health` | Liveness check. |
 
-## Frontend layout
+## Deploy
 
-```
-frontend/src/
-  main.tsx              Route table (/, /app, /reference, 404) + MotionConfig
-  pages/                Home (landing), Dashboard (the app), Reference, NotFound
-  components/ui/        shadcn/ui Button, Badge, Tabs re-pointed at ZipLnk tokens
-  components/site.tsx   Navbar, Footer, Reveal, SectionHeading, CodeSamples, FlowDiagram
-  components/link-kit.tsx  Shared by app and landing: LinkRow, Telemetry, CopyButton, NodeRail…
-  lib/                  api client + types, formatting, theme, cn()
-frontend/e2e/           Playwright suite (api, desktop, mobile, rate-limit)
-```
+- **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` is baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
+- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, and `DATABASE_URL` from the Supabase integration, with `DATABASE_USER` / `DATABASE_PASSWORD` (secret) swapping in the `ziplnk_app` role.
+- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/0001_create_urls.sql`](backend/supabase/0001_create_urls.sql).
 
-## Backend layout
+## Project layout
 
 ```
 backend/app/
-  config.py    Settings (pydantic-settings, reads .env)
-  database.py  Async engine, session factory, get_session dependency
-  models.py    URL table (unique index on short_code)
-  schemas.py   Request/response models + input validation
-  crud.py      All queries: create (with collision retry), resolve+count, list
-  routes.py    HTTP layer only: status codes, error mapping, rate-limit dependency
-  ratelimit.py Per-client sliding-window limiter (in-process)
-  main.py      App factory: CORS, error handlers, lifespan, routers
+  routes.py      HTTP only: status codes, error mapping, rate-limit dependency
+  crud.py        Every query: create (collision retry), resolve-and-count, list
+  schemas.py     Request/response models and input validation
+  models.py      The urls table (unique index on short_code)
+  database.py    Async engine (SQLite or hosted Postgres), sessions
+  ratelimit.py   Per-client sliding-window limiter
+  config.py      Settings from the environment
+  main.py        App factory: CORS, error handlers, lifespan, routers
+frontend/src/
+  pages/         Home (landing), Dashboard (the app), Reference, NotFound
+  components/    link-kit (rows, live counts, copy), link-sheet (details + QR), site chrome, shadcn/ui
+  lib/           API client and types, formatting, theme
+frontend/e2e/    Playwright suites: api, desktop, mobile, rate-limit
 ```
 
-### Design decisions
+Design tokens, type and motion rules: [`DESIGN.md`](DESIGN.md). Product context: [`PRODUCT.md`](PRODUCT.md).
 
-- **Short codes:** 6 random Base62 chars from `secrets` (62⁶ ≈ 56.8 billion). The DB's unique index is the source of truth: on a collision the insert fails atomically and we retry with a new code (5 attempts, then `503`). A custom alias conflict returns `409`.
-- **Redirect hot path:** a single `UPDATE urls SET click_count = click_count + 1 WHERE short_code = ? AND not expired RETURNING long_url`. One indexed round trip that both counts and resolves, and the in-SQL increment never loses concurrent clicks.
-- **302, not 301:** browsers cache 301s and would skip the server, so clicks would go uncounted.
-- **Validation:** only `http`/`https`, max 2048 chars, no whitespace/control chars, no links back to ZipLnk itself, aliases `^[A-Za-z0-9_-]{3,32}$` minus reserved words (`api`, `docs`, ...).
+## Scaling to a million requests a second
 
-## What about 1 million requests per second?
+One FastAPI process won't do that, but nothing in the design blocks it:
 
-This codebase won't do that on one box, and no single FastAPI process will. The design keeps the path open:
+1. **Cache the redirect.** Put Redis or an edge key-value store in front of `short_code → long_url`. Links never change, so the database leaves the read path.
+2. **Stop writing per click.** Queue click events and increment counts in batches every few seconds; today every click is a database write.
+3. **Scale out.** The API is stateless, so it can run many instances behind a load balancer, with read replicas and the connection pooler for the database.
+4. **Share the rate limit.** Counters live in each process today; move them to Redis so the limit holds across instances.
 
-1. **Cache the redirect.** Put Redis (or a CDN edge KV) in front: `short_code → long_url`. Links never change, so the hit rate is near 100% and the DB drops out of the read path.
-2. **Stop writing per click.** Push click events to a queue (Redis stream/Kafka) and batch-increment counts every few seconds. Today each click is a DB write, which caps throughput.
-3. **Scale horizontally.** The app is stateless: run many Uvicorn workers behind a load balancer, and Postgres read replicas plus a connection pooler (Supabase's PgBouncer) for the rest.
-4. **Share the rate limit.** `POST /shorten` is already limited per client, but the counters live in each process; move them to Redis so the limit holds across instances.
+## Roadmap
 
-## Not built yet
+- **Per-link analytics:** clicks over time, referrers, devices and countries.
+- **Optional sign-in** (Supabase Auth) to sync links across devices.
+- **A short custom domain.** Today's links are longer than they should be.
+- **Redis** for the rate limiter and a redirect cache.
+- **Alembic migrations.**
+- **Privacy and Terms pages.**
 
-Auth (Supabase Auth), per-user link ownership, caching, Alembic migrations (schema changes go through `backend/supabase/` for now), CI, link deletion, expiry in the UI, Privacy/Terms pages.
+---
+
+Built by [Nusrat Begum](https://github.com/NusratBegum).
