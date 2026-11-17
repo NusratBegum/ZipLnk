@@ -73,6 +73,12 @@ test('home: hero, live demo, sections reveal, layout holds', async ({ page }) =>
   await expect.poll(() => demo.textContent(), { timeout: 4000 }).not.toBe(first)
   // …without ever moving the page below it (that shift made menu jumps land under the header).
   for (let i = 0; i < 6; i++, await page.waitForTimeout(700)) expect(await productTop()).toBe(top)
+  // The demo's layers stay inside their card (a content-sized grid column once pushed them ~8px past it).
+  const spill = await page.locator('[inert]').first().evaluate((el) => {
+    const card = el.parentElement!.getBoundingClientRect()
+    return Math.max(...[...el.querySelectorAll('*')].map((e) => e.getBoundingClientRect().right)) - card.right
+  })
+  expect(spill).toBeLessThanOrEqual(0)
   await scrollThrough(page)
   await expectNothingLeftHidden(page)
   for (const id of ['product', 'how', 'api']) await expect(page.locator(`#${id} h2`)).toBeVisible()

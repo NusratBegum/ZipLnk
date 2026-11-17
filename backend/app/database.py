@@ -22,6 +22,7 @@ def build_engine(url: str, echo: bool = False, user: str | None = None, password
         pg = pg.set(password=password)
     ssl = pg.query.get("sslmode") or pg.query.get("ssl")
     connect_args: dict[str, object] = {
+        "timeout": 10,  # fail a request in seconds, not minutes, when the database is unreachable (e.g. paused)
         # Supabase's pooler can run in transaction mode, where prepared statements can't be reused.
         "statement_cache_size": 0,
         "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4()}__",

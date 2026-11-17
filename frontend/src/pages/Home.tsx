@@ -134,7 +134,7 @@ function LiveDemo() {
     <div className="w-full shrink-0 rounded-md border border-line bg-bg p-3 sm:p-4 lg:w-[480px]">
       <p className="sr-only">Demo: a long URL is typed and shortened, the short link is copied, and its click count rises live.</p>
       {/* Both layers share one grid cell: the invisible final state fixes the height, so the loop never shifts the page. */}
-      <div ref={ref} aria-hidden="true" inert className="grid *:col-start-1 *:row-start-1 *:self-start">
+      <div ref={ref} aria-hidden="true" inert className="grid grid-cols-1 *:col-start-1 *:row-start-1 *:self-start">
         <div className="invisible">
           <DemoFrame bar={<BarPreview value="" caret={false} pressed={false} />} tray={<TrayPreview code="py-docs" copied={false} />} rows={[SAMPLE[0]!, SAMPLE[1]!]} />
         </div>
