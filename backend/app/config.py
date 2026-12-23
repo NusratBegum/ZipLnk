@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     app_name: str = "ZipLnk"
     database_url: str = "sqlite+aiosqlite:///./ziplnk.db"
     # Override the credentials in DATABASE_URL but keep its host. Production connects as the least-privilege
-    # ziplnk_app role, while the URL itself comes from the FastAPI Cloud Supabase integration.
+    # ziplnk_api login, so its password can be a secret of its own while DATABASE_URL stays readable.
     database_user: str | None = None
     database_password: str | None = None
     base_url: str = "http://localhost:8000"

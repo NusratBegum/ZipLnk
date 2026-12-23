@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml)
 [![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0b0b0d)](https://ziplnk-eight.vercel.app)
-[![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-047857)](https://ziplnk.fastapicloud.dev/docs)
+[![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-047857)](https://ziplnk-b8ba9033.fastapicloud.dev/docs)
 
 **Short links that report back.** Paste a URL, get a 6-character link, and watch every click land as it happens. No account, no tracking pixels: a 302 and a counter.
 
@@ -59,7 +59,7 @@ flowchart LR
 
 **Privacy without accounts.** There is no "list everything" endpoint: analytics requires the codes you ask about, and your list of codes lives in your browser's storage.
 
-**Least privilege in production.** The API connects as `ziplnk_app`, a role that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
+**Least privilege in production.** The API connects as `ziplnk_api`, a login that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
 
 **Abuse limits.** Creates are rate-limited per client (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
 
@@ -124,8 +124,8 @@ cd frontend && npm run e2e
 ## Deploy
 
 - **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` is baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
-- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, and `DATABASE_URL` from the Supabase integration, with `DATABASE_USER` / `DATABASE_PASSWORD` (secret) swapping in the `ziplnk_app` role.
-- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/0001_create_urls.sql`](backend/supabase/0001_create_urls.sql).
+- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), and `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login.
+- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/).
 
 ## Project layout
 
