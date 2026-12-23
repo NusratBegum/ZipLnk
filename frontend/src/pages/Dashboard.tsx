@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ClerkFailed, ClerkProvider, SignIn, UserButton, useAuth } from '@clerk/react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ALIAS_RE, MAX_HISTORY, apiAnalytics, apiShorten, readCodes, writeCodes, type ShortLink } from '../lib/api'
+import { ALIAS_RE, MAX_LINKS, apiDelete, apiLinks, apiShorten, type ShortLink } from '../lib/api'
 import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
 import { cn } from '../lib/utils'
 import { AlertIcon } from '../components/icons'
@@ -11,34 +12,31 @@ import { Button } from '../components/ui/button'
 
 type Field = 'url' | 'alias'
 type FieldError = { field: Field; message: string }
-type LoadStatus = 'idle' | 'loading' | 'ok' | 'error'
+type LoadStatus = 'loading' | 'ok' | 'error'
 const POLL_MS = 5000
+const PAGE_SIZE = 100
 const EXPIRY: Array<[number | null, string]> = [[null, 'Never'], [1, '1 day'], [7, '7 days'], [30, '30 days']]
-const UNDO_MS = 6000
+/** The URL typed on the home page, which submits here as /app?url=… It stays in the address, so it survives signing in. */
+const typedUrl = () => new URLSearchParams(window.location.search).get('url') ?? ''
 
-/** Keeps click counts live: polls while the tab is visible, refreshes immediately on return. */
-function useAnalytics(codes: string[]): { links: ShortLink[]; status: LoadStatus } {
+/** Keeps the list and its click counts live: polls while the tab is visible, refreshes immediately on return. */
+function useLinks(limit: number): { links: ShortLink[]; status: LoadStatus; refresh: () => Promise<void> } {
+  const { getToken } = useAuth()
   const [links, setLinks] = useState<ShortLink[]>([])
-  const [status, setStatus] = useState<LoadStatus>('idle')
-  const key = codes.join(',')
+  const [status, setStatus] = useState<LoadStatus>('loading')
+  const sent = useRef(0)
+  const shown = useRef(0)
 
   const refresh = useCallback(async () => {
-    if (!key) {
-      setLinks([])
-      setStatus('ok')
-      return
-    }
-    try {
-      const data = await apiAnalytics(key.split(','))
-      setLinks(data.items)
-      setStatus('ok')
-    } catch {
-      setStatus('error')
-    }
-  }, [key])
+    const mine = ++sent.current
+    const next = await apiLinks(getToken, limit).catch(() => null)
+    if (mine < shown.current) return // a slow answer must not undo a newer one
+    shown.current = mine
+    if (next) setLinks(next)
+    setStatus(next ? 'ok' : 'error')
+  }, [getToken, limit])
 
   useEffect(() => {
-    setStatus((s) => (s === 'idle' ? 'loading' : s))
     void refresh()
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
@@ -53,26 +51,27 @@ function useAnalytics(codes: string[]): { links: ShortLink[]; status: LoadStatus
     }
   }, [refresh])
 
-  return { links, status }
+  return { links, status, refresh }
 }
 
 // ---------- sections ----------
 
-function Header() {
+function Header({ account = false }: { account?: boolean }) {
   return (
     <header className="flex items-center justify-between">
       <Logo />
       <div className="flex items-center gap-2">
         <a href="/reference" className="hidden h-11 items-center rounded-full px-4 font-medium underline-offset-4 hover:underline sm:flex">API reference</a>
         <ThemeToggle />
+        {account && <UserButton />}
       </div>
     </header>
   )
 }
 
 function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink) => void; copied: string | null; onCopy: (t: string) => void }) {
-  // The landing page's final CTA submits here as /app?url=…
-  const [url, setUrl] = useState(() => new URLSearchParams(window.location.search).get('url') ?? '')
+  const { getToken } = useAuth()
+  const [url, setUrl] = useState(typedUrl)
   const [alias, setAlias] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [expiry, setExpiry] = useState<number | null>(null) // days; kept between links
@@ -115,7 +114,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
     setError(null)
     try {
       const days = optionsOpen ? expiry : null
-      const link = await apiShorten({ long_url: longUrl, ...(customAlias ? { custom_alias: customAlias } : {}), ...(days ? { expires_in_days: days } : {}) })
+      const link = await apiShorten(getToken, { long_url: longUrl, ...(customAlias ? { custom_alias: customAlias } : {}), ...(days ? { expires_in_days: days } : {}) })
       setResult(link)
       setUrl('')
       setAlias('')
@@ -245,14 +244,14 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   )
 }
 
-type LinksProps = { links: ShortLink[]; status: LoadStatus; now: number; copied: string | null; onCopy: (t: string) => void; onOpen: (code: string) => void }
+type LinksProps = { links: ShortLink[]; status: LoadStatus; now: number; copied: string | null; onCopy: (t: string) => void; onOpen: (code: string) => void; limit: number; onMore: () => void }
 
-function Links({ links, status, now, copied, onCopy, onOpen }: LinksProps) {
+function Links({ links, status, now, copied, onCopy, onOpen, limit, onMore }: LinksProps) {
   return (
     <section aria-labelledby="links-heading" className="mt-12 sm:mt-14">
       <div className="mb-3 flex items-baseline justify-between gap-3 sm:mb-4">
         <h2 id="links-heading" className="text-2xl font-extrabold tracking-[-0.015em] font-stretch-108% sm:text-[26px]">Links</h2>
-        <p className="text-[15px] text-muted sm:text-base">Saved in this browser only</p>
+        <p className="text-[15px] text-muted sm:text-base">Only you can see these</p>
       </div>
 
       {status === 'error' && (
@@ -284,89 +283,150 @@ function Links({ links, status, now, copied, onCopy, onOpen }: LinksProps) {
           </AnimatePresence>
         </motion.ul>
       )}
+      {/* shortcut: the newest 500 links at most, page with `offset` if an account ever needs more here */}
+      {links.length === limit && (limit < MAX_LINKS
+        ? <Button variant="outline" className="mx-auto mt-5 flex" onClick={onMore}>Show more</Button>
+        : <p className="mt-5 text-center text-muted">Showing your newest {MAX_LINKS} links. The API lists the rest.</p>)}
     </section>
   )
 }
 
-export default function Dashboard() {
-  const [codes, setCodes] = useState<string[]>(readCodes)
-  const { links, status } = useAnalytics(codes) // re-fetches when codes change
+function Shell({ account, children }: { account?: boolean; children: ReactNode }) {
+  return (
+    <div className="min-h-dvh bg-bg font-sans text-ink">
+      <div className="mx-auto max-w-[1000px] px-5 pt-4 pb-24 sm:pt-5">
+        <Header account={account} />
+        <main className="pt-7 sm:pt-12">{children}</main>
+      </div>
+    </div>
+  )
+}
+
+function YourLinks() {
+  const { getToken } = useAuth()
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  const { links, status, refresh } = useLinks(limit)
   const [announcement, setAnnouncement] = useState('')
   const [copied, copy] = useClipboard(setAnnouncement)
   const [now, setNow] = useState(() => Date.now())
   const [openCode, setOpenCode] = useState<string | null>(null)
-  const [undo, setUndo] = useState<{ code: string; index: number } | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(id)
   }, [])
-  useEffect(() => {
-    if (!undo) return
-    const id = window.setTimeout(() => setUndo(null), UNDO_MS)
-    return () => window.clearTimeout(id)
-  }, [undo])
-
-  const saveCodes = (next: string[]) => {
-    setCodes(next)
-    writeCodes(next)
-  }
-  const remove = (code: string) => {
-    setOpenCode(null)
-    saveCodes(codes.filter((c) => c !== code))
-    setUndo({ code, index: codes.indexOf(code) })
-    setAnnouncement(`Removed /${code} from your list`)
-  }
-  const restore = () => {
-    if (!undo) return
-    saveCodes([...codes.slice(0, undo.index), undo.code, ...codes.slice(undo.index)])
-    setAnnouncement(`Restored /${undo.code}`)
-    setUndo(null)
-  }
 
   const onCreated = (link: ShortLink) => {
     setAnnouncement(`Short link created: ${displayUrl(link.short_url)}`)
-    setCodes((prev) => {
-      const next = [link.short_code, ...prev.filter((c) => c !== link.short_code)].slice(0, MAX_HISTORY)
-      writeCodes(next)
-      return next
-    })
+    void refresh()
+  }
+  const onDelete = async (code: string) => {
+    await apiDelete(getToken, code)
+    setOpenCode(null)
+    setAnnouncement(`Deleted /${code}`)
+    void refresh()
   }
 
   return (
-    <div className="min-h-dvh bg-bg font-sans text-ink">
-      <div className="mx-auto max-w-[1000px] px-5 pt-4 pb-24 sm:pt-5">
-      <Header />
-      <main className="pt-7 sm:pt-12">
-        <h1 className="display mb-7 text-[min(10.2vw,56px)] sm:mb-8">Shorten a link.</h1>
-        <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
-        <Links links={links} status={status} now={now} copied={copied} onCopy={(t) => void copy(t)} onOpen={setOpenCode} />
-      </main>
-      </div>
+    <Shell account>
+      <h1 className="display mb-7 text-[min(10.2vw,56px)] sm:mb-8">Shorten a link.</h1>
+      <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
+      <Links links={links} status={status} now={now} copied={copied} onCopy={(t) => void copy(t)} onOpen={setOpenCode} limit={limit} onMore={() => setLimit((l) => l + PAGE_SIZE)} />
       <LinkSheet
         link={links.find((l) => l.short_code === openCode) ?? null}
         now={now}
         copied={copied}
         onCopy={(t) => void copy(t)}
         onClose={() => setOpenCode(null)}
-        onRemove={remove}
+        onDelete={onDelete}
         announce={setAnnouncement}
       />
-      <AnimatePresence>
-        {undo && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={SPRING}
-            className="on-dark fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-[400px] items-center justify-between gap-3 rounded-full bg-night py-1.5 pr-1.5 pl-6 text-lg dark:bg-line"
-          >
-            <span className="truncate">Removed <span className="font-mono">/{undo.code}</span></span>
-            <Button variant="mark" onClick={restore}>Undo</Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
       <p role="status" aria-atomic="true" className="sr-only">{announcement}</p>
-    </div>
+    </Shell>
+  )
+}
+
+function SignInScreen() {
+  const url = typedUrl()
+  const here = `/app${window.location.search}`
+  return (
+    <Shell>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-6 sm:pt-4 lg:grid-cols-[minmax(0,420px)_minmax(0,460px)] lg:justify-between lg:gap-16">
+        <div className="space-y-4 sm:space-y-6">
+          <h1 className="display text-[min(10.2vw,56px)]">Sign in <br />to shorten.</h1>
+          <p className="max-w-[46ch] text-[17px] leading-normal sm:text-xl">Links belong to your account, so only you can delete them or see their clicks. It’s free.</p>
+          {url && (
+            <div className="space-y-2">
+              <p className="text-muted">Ready to shorten</p>
+              <p className="truncate rounded-full border-2 border-ink bg-surface px-6 py-3 font-mono sm:text-[17px]">{url}</p>
+            </div>
+          )}
+        </div>
+        {/* One form for both: an address Clerk doesn't know gets an account. */}
+        <SignIn withSignUp forceRedirectUrl={here} signUpForceRedirectUrl={here} appearance={{ elements: SIGN_IN_FORM }} />
+      </div>
+    </Shell>
+  )
+}
+
+function Gate() {
+  const { isLoaded, isSignedIn, userId } = useAuth()
+  if (isSignedIn) return <YourLinks key={userId} /> // a different account starts with an empty page
+  if (isLoaded) return <SignInScreen />
+  return (
+    <Shell>
+      <ClerkFailed>
+        <p role="alert" className="flex items-start gap-2 text-lg font-medium text-error">
+          <AlertIcon size={20} className="mt-1 shrink-0" /> The sign-in form didn’t load. Check your connection or ad blocker, then reload the page.
+        </p>
+      </ClerkFailed>
+    </Shell>
+  )
+}
+
+// Clerk draws the sign-in form and the account panel. These put them in our colours, in both themes.
+const CLERK_LOOK = {
+  cssLayerName: 'clerk', // declared in index.css, below our utilities
+  variables: {
+    colorPrimary: 'var(--link)',
+    colorPrimaryForeground: 'var(--surface)',
+    colorBackground: 'var(--surface)',
+    colorForeground: 'var(--ink)',
+    colorMuted: 'var(--bg)',
+    colorMutedForeground: 'var(--muted)',
+    colorNeutral: 'var(--ink)',
+    colorInput: 'var(--bg)',
+    colorInputForeground: 'var(--ink)',
+    colorDanger: 'var(--error)',
+    colorRing: 'var(--focus)',
+    fontFamily: 'inherit',
+    fontSize: '1rem',
+    borderRadius: '1rem',
+  },
+  elements: {
+    userButtonTrigger: 'rounded-full',
+    userButtonAvatarBox: 'size-11 bg-visited **:text-surface',
+  },
+}
+
+const CLERK_FOCUS = 'focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-(--focus)'
+/** Only the sign-in form: a flat panel with our pills, like the bar it stands in for. */
+const SIGN_IN_FORM = {
+  rootBox: 'w-full',
+  cardBox: 'w-full max-w-none rounded-3xl shadow-none sm:rounded-[32px]',
+  card: 'rounded-none border-0 shadow-none',
+  footer: 'bg-surface bg-none',
+  socialButtonsBlockButton: `h-12 rounded-full border-[1.5px] border-line shadow-none hover:border-ink ${CLERK_FOCUS}`,
+  socialButtonsBlockButtonText: 'text-[17px] font-bold text-ink',
+  formFieldInput: `h-12 max-h-none rounded-full border-[1.5px] border-muted px-5.5 text-[17px] shadow-none ${CLERK_FOCUS}`,
+  otpCodeFieldInput: 'border-[1.5px] border-muted',
+  formButtonPrimary: `h-12 rounded-full bg-link bg-none text-[17px] font-bold shadow-none after:hidden hover:bg-visited ${CLERK_FOCUS}`,
+}
+
+export default function Dashboard() {
+  return (
+    <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY} appearance={CLERK_LOOK}>
+      <Gate />
+    </ClerkProvider>
   )
 }

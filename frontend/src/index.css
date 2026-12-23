@@ -1,3 +1,4 @@
+@layer theme, base, clerk, components, utilities; /* our utilities win over Clerk's own styles */
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));

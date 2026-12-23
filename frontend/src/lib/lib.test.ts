@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { errorMessage, readCodes } from './api'
+import { apiLinks, errorMessage } from './api'
 import { displayUrl, expiryLabel, isExpired, looksLikeUrl, normalizeUrl, plural } from './format'
 
 describe('format', () => {
@@ -27,17 +27,18 @@ describe('api', () => {
       'URL is longer than 2048 characters',
     )
     expect(errorMessage(429, {})).toMatch(/Too many/)
+    expect(errorMessage(401, {})).toMatch(/sign in again/)
     expect(errorMessage(500, {})).toBe('Server error. Try again.')
   })
 
-  it('reads history defensively', () => {
-    const store = (value: string | null) => vi.stubGlobal('localStorage', { getItem: () => value })
-    store('["a1b2c3", 7, "py-docs"]')
-    expect(readCodes()).toEqual(['a1b2c3', 'py-docs'])
-    store('{not json')
-    expect(readCodes()).toEqual([])
-    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
-    expect(readCodes()).toEqual([])
+  it('retries a refused token once with a fresh one, then gives up', async () => {
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: { headers: { Authorization: string } }) => {
+      sent.push(init.headers.Authorization)
+      return new Response('{}', { status: 401 })
+    })
+    await expect(apiLinks(async (options) => (options?.skipCache ? 'fresh' : 'cached'), 100)).rejects.toThrow(/session ended/)
+    expect(sent).toEqual(['Bearer cached', 'Bearer fresh'])
   })
 })
 

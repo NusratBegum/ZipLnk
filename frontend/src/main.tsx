@@ -1,13 +1,15 @@
-import { StrictMode, type ComponentType } from 'react'
+import { StrictMode, Suspense, lazy, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import '@fontsource-variable/archivo/wdth.css'
 import '@fontsource-variable/jetbrains-mono'
 import './index.css'
-import Dashboard from './pages/Dashboard'
 import Home from './pages/Home'
 import NotFound from './pages/NotFound'
 import Reference from './pages/Reference'
+
+// On demand: it brings Clerk's sign-in with it, which no other page needs.
+const Dashboard = lazy(() => import('./pages/Dashboard'))
 
 // shortcut: four static routes resolved from the path (full page loads); move to a router
 // if pages start sharing client state or need nested layouts.
@@ -27,7 +29,7 @@ createRoot(root).render(
   <StrictMode>
     {/* "user": honours prefers-reduced-motion by skipping transform/layout animation, keeping fades */}
     <MotionConfig reducedMotion="user">
-      <Page />
+      <Suspense><Page /></Suspense>
     </MotionConfig>
   </StrictMode>,
 )

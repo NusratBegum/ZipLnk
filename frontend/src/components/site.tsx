@@ -129,12 +129,16 @@ export function SectionHeading({ title, lead, className }: { title: string; lead
 
 const SAMPLES = {
   curl: `curl -X POST ${API_URL}/api/v1/shorten \\
+  -H "Authorization: Bearer $ZIPLNK_KEY" \\
   -H 'Content-Type: application/json' \\
   -d '{"long_url": "https://docs.python.org/3/",
        "custom_alias": "py-docs"}'`,
   fetch: `const res = await fetch('${API_URL}/api/v1/shorten', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Authorization': 'Bearer ' + key,
+    'Content-Type': 'application/json',
+  },
   body: JSON.stringify({ long_url: 'https://docs.python.org/3/' }),
 })
 const { short_url } = await res.json()`,

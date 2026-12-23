@@ -5,8 +5,10 @@ import { cn } from '../lib/utils'
 // Every rule below is enforced in backend/app/schemas.py and routes.py; keep them in sync.
 const SECTIONS: Array<[string, string]> = [
   ['overview', 'Overview'],
+  ['auth', 'Sign-in and keys'],
   ['shorten', 'POST /shorten'],
-  ['analytics', 'GET /analytics'],
+  ['links', 'GET /links'],
+  ['delete', 'DELETE /links'],
   ['redirect', 'GET /{short_code}'],
   ['errors', 'Errors'],
 ]
@@ -42,11 +44,11 @@ function DocTable({ head, rows }: { head: [string, string, string]; rows: Array<
   )
 }
 
-function Endpoint({ id, method, path, children }: { id: string; method: 'GET' | 'POST'; path: string; children: ReactNode }) {
+function Endpoint({ id, method, path, children }: { id: string; method: 'GET' | 'POST' | 'DELETE'; path: string; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-8 space-y-5">
       <h2 id={`${id}-title`} className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-        <span className={cn('rounded-full px-4 py-1.5 font-bold', method === 'POST' ? 'bg-mark text-on-mark' : 'bg-link text-surface')}>{method}</span>
+        <span className={cn('rounded-full px-4 py-1.5 font-bold', method === 'POST' ? 'bg-mark text-on-mark' : method === 'DELETE' ? 'bg-error text-surface' : 'bg-link text-surface')}>{method}</span>
         <span className="font-mono text-xl font-bold [overflow-wrap:anywhere] sm:text-2xl">{path}</span>
       </h2>
       {children}
@@ -63,7 +65,7 @@ export default function Reference() {
         <aside className="sticky top-8 hidden h-fit w-[230px] shrink-0 lg:block">
           <nav aria-label="API reference">
             {SECTIONS.map(([id, label]) => (
-              <a key={id} href={`#${id}`} className={cn('flex h-11 items-center underline-offset-4 hover:underline', id !== 'overview' && id !== 'errors' ? 'font-mono' : 'font-semibold')}>
+              <a key={id} href={`#${id}`} className={cn('flex h-11 items-center underline-offset-4 hover:underline', label.includes('/') ? 'font-mono text-[15px]' : 'font-semibold')}>
                 {label}
               </a>
             ))}
@@ -74,9 +76,16 @@ export default function Reference() {
           <header id="overview" className="scroll-mt-8 space-y-5">
             <h1 className="display text-[42px] sm:text-[68px]">API reference</h1>
             <p className="max-w-[62ch] text-lg leading-normal sm:text-xl">
-              JSON in, JSON out. No API keys today; every request is validated before it reaches the database. Interactive OpenAPI docs are served at <span className="font-mono text-[0.9em] font-bold">/docs</span> on the API host.
+              JSON in, JSON out. Every request is validated before it reaches the database. Interactive OpenAPI docs are served at <span className="font-mono text-[0.9em] font-bold">/docs</span> on the API host.
             </p>
           </header>
+
+          <section id="auth" aria-labelledby="auth-title" className="scroll-mt-8 space-y-5">
+            <h2 id="auth-title" className="display text-3xl sm:text-4xl">Sign-in and keys</h2>
+            <p className="max-w-[68ch] text-lg leading-normal">
+              Following a short link needs nothing. Every call under <span className="font-mono text-[0.9em] font-bold">/api/v1</span> needs a personal key, and only ever sees the links of the account behind it. Create one in the app: sign in, press the round button at the top, then Manage account and API keys. Send it as <span className="font-mono text-[0.9em] font-bold [overflow-wrap:anywhere]">Authorization: Bearer ak_…</span> and keep it out of public code. You can revoke a key in the same place.
+            </p>
+          </section>
 
           <Endpoint id="shorten" method="POST" path="/api/v1/shorten">
             <p className="max-w-[68ch] text-lg leading-normal">Create a short link. Returns 201 with the link, or 409 if the alias is taken.</p>
@@ -91,13 +100,18 @@ export default function Reference() {
             </div>
           </Endpoint>
 
-          <Endpoint id="analytics" method="GET" path="/api/v1/analytics">
-            <p className="max-w-[68ch] text-lg leading-normal">Click counts for your links, newest first. Pass the codes you own; the app never asks for anyone else’s.</p>
+          <Endpoint id="links" method="GET" path="/api/v1/links">
+            <p className="max-w-[68ch] text-lg leading-normal">Your links with their click counts, newest first, as <span className="font-mono text-[0.9em] font-bold">{'{ "items": […] }'}</span>.</p>
             <DocTable head={['query', 'type', 'rules']} rows={[
-              ['codes', 'string[]', 'Required. Repeatable, up to 100: ?codes=py-docs&codes=3SFf76. Without it the API answers 422: it never lists links you did not ask about.'],
-              ['limit', 'int', '1–100, default 50'],
+              ['limit', 'int', '1–500, default 100'],
               ['offset', 'int', '≥ 0, default 0'],
             ]} />
+          </Endpoint>
+
+          <Endpoint id="delete" method="DELETE" path="/api/v1/links/{short_code}">
+            <p className="max-w-[68ch] text-lg leading-normal">
+              Stops the link for everyone, right away. Answers 204, or 404 when the link isn’t yours or doesn’t exist. It can’t be undone, and the code is never given out again.
+            </p>
           </Endpoint>
 
           <Endpoint id="redirect" method="GET" path="/{short_code}">
@@ -114,11 +128,12 @@ export default function Reference() {
               <h2 id="errors-title" className="display text-3xl sm:text-4xl">Errors</h2>
               <p className="max-w-[68ch] text-lg leading-normal">Errors are JSON with a <span className="font-mono text-[0.9em] font-bold">detail</span> field.</p>
               <DocTable head={['status', 'meaning', 'example detail']} rows={[
+                ['401', 'not signed in', 'Sign in to use ZipLnk'],
                 ['404', 'not found', 'Short link not found or expired'],
                 ['409', 'conflict', "Alias 'py-docs' is already taken"],
                 ['422', 'invalid input', 'URL is longer than 2048 characters'],
                 ['429', 'rate limited', 'Too many requests, retry after the Retry-After header'],
-                ['503', 'unavailable', 'Database unavailable · Could not allocate a short code, retry'],
+                ['503', 'unavailable', 'Database unavailable · Sign-in is unavailable, retry'],
               ]} />
             </section>
         </main>

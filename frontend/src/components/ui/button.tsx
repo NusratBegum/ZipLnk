@@ -15,6 +15,7 @@ export const buttonVariants = cva(
         night: 'bg-on-mark text-white hover:bg-flood-visited',
         outline: 'border-[1.5px] border-line text-ink hover:border-ink',
         ghost: 'text-ink hover:bg-line',
+        danger: 'bg-error text-surface hover:bg-ink',
       },
       size: {
         default: '',

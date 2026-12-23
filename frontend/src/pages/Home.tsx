@@ -83,7 +83,7 @@ function Hero() {
       </h1>
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-12 sm:mt-10 lg:mt-14 lg:grid-cols-[minmax(0,980px)_minmax(200px,1fr)] lg:items-end lg:gap-9">
         <p className="max-w-[520px] text-[17px] leading-[1.45] sm:text-xl lg:order-last">
-          Paste a URL, get a 6-character link, and watch every click land as it happens. No account. No tracking pixels. Just a 302 and a counter.
+          Paste a URL, get a 6-character link, and watch every click land as it happens. Free with a quick sign-in. No tracking pixels, just a 302 and a counter.
         </p>
         <div className="relative [--h:64px] sm:[--h:92px]">
           {shown && <Route className="text-route" />}
@@ -144,10 +144,10 @@ export default function Home() {
               <p aria-hidden="true" className="display -ml-1 text-[20cqw] font-stretch-125% tracking-[-0.05em] whitespace-nowrap text-flood">/py-docs</p>
             </section>
             <section className={cn(PANEL, 'flex flex-col justify-between gap-10 bg-surface sm:p-12 lg:p-12')}>
-              <SmallHeading title={'Nothing to\nsign up for.'} lead="Your history is a list of codes in this browser’s storage. The server only answers for the codes you ask about." />
+              <SmallHeading title={'Only you see\nyour clicks.'} lead="Links belong to your account. The server checks who is asking before it answers, so nobody else can list them or read their counts." />
               <div className="space-y-2 rounded-[20px] bg-bg px-6 py-5 font-mono">
-                <p className="text-muted">ziplnk-codes</p>
-                <p className="font-bold [overflow-wrap:anywhere] sm:text-lg">["py-docs", "3SFf76", "resume"]</p>
+                <p className="text-muted">GET /api/v1/links, signed out</p>
+                <p className="font-bold [overflow-wrap:anywhere] sm:text-lg">401 "Sign in to use ZipLnk"</p>
               </div>
             </section>
           </div>

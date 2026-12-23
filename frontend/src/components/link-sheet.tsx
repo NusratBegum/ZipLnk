@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { encode } from 'uqr'
 import type { ShortLink } from '../lib/api'
 import { displayUrl, expiryLabel, isExpired, plural } from '../lib/format'
-import { DownloadIcon, ExternalIcon, XIcon } from './icons'
+import { AlertIcon, DownloadIcon, ExternalIcon, XIcon } from './icons'
 import { CopyButton, ShortUrl } from './link-kit'
 import { Button } from './ui/button'
 
@@ -41,28 +41,61 @@ async function downloadPng(svg: SVGSVGElement, name: string): Promise<void> {
   }
 }
 
+/** Second step of Delete. It can't be undone, so it says what will happen and starts on the safe answer. */
+function ConfirmDelete({ code, titleId, onKeep, onDelete }: { code: string; titleId: string; onKeep: () => void; onDelete: (code: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const confirm = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await onDelete(code)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Server error. Try again.')
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-6 p-5 sm:p-8">
+      <div className="space-y-2.5">
+        <h2 id={titleId} className="text-[28px] leading-tight font-extrabold tracking-[-0.015em] [overflow-wrap:anywhere]">Delete <span className="font-mono font-bold">/{code}</span>?</h2>
+        <p className="text-[17px] leading-normal text-muted">It stops working for everyone, right away. People who click it will see a “link not found” page. This can’t be undone.</p>
+      </div>
+      {error && <p role="alert" className="flex items-start gap-2 font-medium text-error"><AlertIcon size={18} className="mt-0.75 shrink-0" />{error}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button autoFocus variant="outline" className="h-12 px-3" onClick={onKeep}>Keep link</Button>
+        <Button variant="danger" className="h-12 px-3" disabled={busy} onClick={() => void confirm()}>{busy ? 'Deleting…' : 'Delete link'}</Button>
+      </div>
+    </div>
+  )
+}
+
 type Props = {
   link: ShortLink | null
   now: number
   copied: string | null
   onCopy: (text: string) => void
   onClose: () => void
-  onRemove: (code: string) => void
+  onDelete: (code: string) => Promise<void>
   announce: (message: string) => void
 }
 
 /** Link details: a centred dialog on desktop, a bottom sheet on phones. Native <dialog> gives focus trap, Esc and focus return. */
-export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announce }: Props) {
+export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announce }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const qr = useRef<SVGSVGElement>(null)
   const titleId = useId()
+  const [step, setStep] = useState<'details' | 'confirm' | 'kept'>('details')
   const last = useRef(link) // keep the content on screen while the dialog fades out
   if (link) last.current = link
   const shown = link ?? last.current
 
   useEffect(() => {
     const el = dialog.current
-    if (link && !el?.open) el?.showModal()
+    if (link && !el?.open) {
+      setStep('details')
+      el?.showModal()
+    }
     if (!link && el?.open) el.close()
   }, [link])
 
@@ -75,7 +108,8 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announ
       onClick={(e) => e.target === e.currentTarget && dialog.current?.close()} // tap on the backdrop closes
       className="m-auto w-[calc(100%-2rem)] max-w-[460px] translate-y-3 rounded-[32px] bg-surface p-0 text-ink opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-out-expo backdrop:bg-[#05031a]/70 open:translate-y-0 open:opacity-100 motion-reduce:transition-none max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none starting:open:translate-y-3 starting:open:opacity-0"
     >
-      {shown && (
+      {shown && step === 'confirm' && <ConfirmDelete code={shown.short_code} titleId={titleId} onKeep={() => setStep('kept')} onDelete={onDelete} />}
+      {shown && step !== 'confirm' && (
         <div className="space-y-6 p-5 sm:p-8">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -130,9 +164,10 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announ
           </div>
 
           <div className="flex items-center justify-between gap-3 border-t border-line pt-5">
-            <p className="text-[15px] leading-snug text-muted">Removing only clears it from this browser. The link keeps working.</p>
-            <Button variant="ghost" className="hover:bg-bg" onClick={() => onRemove(shown.short_code)}>
-              Remove
+            <p className="text-[15px] leading-snug text-muted">Deleting stops the link for everyone.</p>
+            {/* Coming back from "Keep link" puts the focus where it was. */}
+            <Button autoFocus={step === 'kept'} variant="ghost" className="text-error hover:bg-bg" onClick={() => setStep('confirm')}>
+              Delete
             </Button>
           </div>
         </div>

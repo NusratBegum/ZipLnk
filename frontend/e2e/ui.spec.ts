@@ -1,14 +1,27 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { API, WEB } from '../playwright.config'
+import { as, newUser, tokenFor, uid } from './clerk'
 
 // Runs in two projects: desktop (1440×900) and mobile (Pixel 7 emulation, touch).
-const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640
 
 // Every test fails on any console error or uncaught exception. Expected 4xx responses that a test
 // provokes on purpose (alias conflict, invalid URL) are the only allowed messages.
 const EXPECTED = /Failed to load resource: the server responded with a status of (409|422)/
-const test = base.extend<{ consoleErrors: string[] }>({
+// Each test is its own person, signed in unless it says otherwise. Clerk itself is replaced (e2e/clerk-stub.tsx).
+const test = base.extend<{ consoleErrors: string[]; signedIn: boolean; user: string }>({
+  signedIn: [true, { option: true }],
+  user: [
+    async ({ page, signedIn }, use) => {
+      const user = newUser()
+      await page.addInitScript(([visitor, signedIn]) => {
+        window.clerkTest = visitor
+        if (signedIn) sessionStorage.setItem('signed-in', '1')
+      }, [{ user, token: tokenFor(user) }, signedIn] as const)
+      await use(user)
+    },
+    { auto: true },
+  ],
   consoleErrors: [
     async ({ page }, use) => {
       const errors: string[] = []
@@ -131,7 +144,7 @@ test('theme toggle switches and persists across reloads', async ({ page }) => {
 
 // ---------------- app ----------------
 
-test('app: shorten through the UI, copy, and watch a real click arrive live', async ({ page, request }, info) => {
+test('app: shorten through the UI, copy, and watch a real click arrive live', async ({ page, request, user }, info) => {
   await page.goto('/app')
   const target = `example.com/ui/${info.project.name}/${uid()}`
   const input = page.getByLabel('Long URL')
@@ -162,7 +175,9 @@ test('app: shorten through the UI, copy, and watch a real click arrive live', as
   expect(hop.status()).toBe(302)
   await expect(row).toContainText('1 click', { timeout: 9000 })
 
-  // History lives in this browser and survives a reload.
+  // The link belongs to the account, so a reload brings it back.
+  const { items } = await (await request.get(`${API}/api/v1/links`, { headers: as(user) })).json()
+  expect(items.map((i: { short_code: string }) => i.short_code)).toEqual([link.short_code])
   await page.reload()
   await expect(page.locator('main li').filter({ hasText: `/${link.short_code}` })).toContainText('1 click')
   await expectNoHorizontalScroll(page)
@@ -171,7 +186,7 @@ test('app: shorten through the UI, copy, and watch a real click arrive live', as
 
 test('app: alias conflict and invalid URL show inline, accessible errors', async ({ page, request }, info) => {
   const alias = `${info.project.name.slice(0, 3)}-${uid()}`
-  await request.post(`${API}/api/v1/shorten`, { data: { long_url: 'https://example.com', custom_alias: alias } })
+  await request.post(`${API}/api/v1/shorten`, { headers: as(newUser()), data: { long_url: 'https://example.com', custom_alias: alias } })
   await page.goto('/app')
   await page.getByLabel('Long URL').fill('https://example.com/taken')
   await page.getByRole('button', { name: 'Link options' }).click()
@@ -190,7 +205,7 @@ test('app: alias conflict and invalid URL show inline, accessible errors', async
   await expect(page.locator('form p.text-error')).toBeVisible()
 })
 
-test('app: expiry option, details sheet with QR download, remove and undo', async ({ page }, info) => {
+test('app: expiry option, details sheet with QR download, delete asks first', async ({ page, request }, info) => {
   await page.goto('/app')
   await page.getByLabel('Long URL').fill(`example.com/sheet/${info.project.name}/${uid()}`)
   await page.getByRole('button', { name: 'Link options' }).click()
@@ -214,16 +229,79 @@ test('app: expiry option, details sheet with QR download, remove and undo', asyn
   expect(download.suggestedFilename()).toBe(`ziplnk-${link.short_code}.png`)
   await expectTouchTargets(page)
 
-  // Remove clears it from this browser only; Undo brings it back in place.
-  await sheet.getByRole('button', { name: 'Remove' }).click()
-  await expect(sheet).toBeHidden()
-  const row = page.locator('main li').filter({ hasText: `/${link.short_code}` })
-  await expect(row).toHaveCount(0)
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(row).toBeVisible()
-  await page.reload()
-  await expect(row).toBeVisible()
+  // Delete asks first. Keeping it changes nothing and puts the focus back where it was.
+  await sheet.getByRole('button', { name: 'Delete' }).click()
+  const ask = page.getByRole('dialog', { name: `Delete /${link.short_code}?` })
+  await expect(ask.getByRole('button', { name: 'Keep link' })).toBeFocused()
+  await expectTouchTargets(page)
+  await ask.getByRole('button', { name: 'Keep link' }).click()
+  await expect(sheet.getByRole('button', { name: 'Delete' })).toBeFocused()
+  expect((await request.get(link.short_url, { maxRedirects: 0 })).status()).toBe(302)
+
+  await sheet.getByRole('button', { name: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Delete link' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByText('No links yet')).toBeVisible()
+  expect((await request.get(link.short_url, { maxRedirects: 0 })).status()).toBe(404)
   await expectNoHorizontalScroll(page)
+})
+
+test('app: a failed delete says so and keeps the link', async ({ page, request, user, consoleErrors }) => {
+  await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/keep' } })
+  await page.goto('/app')
+  await page.route(`${API}/api/v1/links/*`, (route) => (route.request().method() === 'DELETE' ? route.abort() : route.continue()))
+  await page.locator('main li').getByRole('button', { name: /^\// }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete link' }).click()
+  await expect(page.getByRole('alert')).toContainText('Can’t reach ZipLnk')
+  await page.getByRole('button', { name: 'Keep link' }).click()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.locator('main li')).toHaveCount(1)
+  expect(consoleErrors.splice(0).every((e) => e.includes('ERR_FAILED'))).toBe(true)
+})
+
+test('app: a session token that ran out is renewed without the person noticing', async ({ page, request, user, consoleErrors }) => {
+  await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/renewed' } })
+  await page.addInitScript((visitor) => { window.clerkTest = visitor }, { user, token: tokenFor(user, -30), fresh: tokenFor(user) })
+  await page.goto('/app')
+  await expect(page.locator('main li').filter({ hasText: 'example.com/renewed' })).toBeVisible()
+  await expect(page.getByText(/Can’t reach/)).toHaveCount(0)
+  expect(consoleErrors.splice(0).every((e) => e.includes('401'))).toBe(true) // the refused first tries
+})
+
+test('app: more than 100 links are offered, never cut off silently', async ({ page }) => {
+  const all = Array.from({ length: 130 }, (_, i) => ({ short_code: `many-${i}`, short_url: `${API}/many-${i}`, long_url: `https://example.com/${i}`, click_count: 0, created_at: '2026-12-01T00:00:00Z', expires_at: null }))
+  await page.route(`${API}/api/v1/links?*`, (route) => route.fulfill({ json: { items: all.slice(0, Number(new URL(route.request().url()).searchParams.get('limit'))) }, headers: { 'Access-Control-Allow-Origin': WEB } }))
+  await page.goto('/app')
+  await expect(page.locator('main li')).toHaveCount(100)
+  await page.getByRole('button', { name: 'Show more' }).click()
+  await expect(page.locator('main li')).toHaveCount(130)
+  await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0)
+})
+
+test.describe('signed out', () => {
+  test.use({ signedIn: false })
+
+  test('app: asks to sign in, then carries on with the URL typed on the home page', async ({ page }) => {
+    const target = `https://example.com/carry?a=1&b=${'x'.repeat(300)}`
+    await page.goto('/')
+    const hero = page.locator('main section').first()
+    await hero.getByLabel('Long URL').fill(target)
+    await hero.getByRole('button', { name: 'Shorten' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Sign in\s*to shorten\./)
+    await expect(page.getByText(target)).toBeVisible()
+    await expect(page.getByLabel('Long URL')).toHaveCount(0)
+    await expectNoHorizontalScroll(page)
+    await expectTouchTargets(page)
+    await page.getByRole('button', { name: 'Continue with Google' }).click()
+    await expect(page.getByLabel('Long URL')).toHaveValue(target)
+  })
+
+  test('app: says so when the sign-in form cannot load', async ({ page, user }) => {
+    await page.addInitScript((visitor) => { window.clerkTest = visitor }, { user, token: '', down: true })
+    await page.goto('/app')
+    await expect(page.getByRole('alert')).toContainText('sign-in form didn’t load')
+  })
 })
 
 test('app: landing CTA hands its URL to the app, "/" focuses the bar', async ({ page }) => {
@@ -246,10 +324,10 @@ test('reference: endpoints, rules and errors are documented', async ({ page }) =
   await page.goto('/reference')
   await expect(page.getByRole('heading', { level: 1, name: 'API reference' })).toBeVisible()
   await expectNothingHidden(page)
-  for (const name of ['/api/v1/shorten', '/api/v1/analytics', '/{short_code}', 'Errors']) {
+  for (const name of ['Sign-in and keys', 'POST /api/v1/shorten', 'GET /api/v1/links', 'DELETE /api/v1/links/{short_code}', 'GET /{short_code}', 'Errors']) {
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(name.replace(/[{}/]/g, '\\$&')) })).toBeVisible()
   }
-  await expect(page.getByRole('cell', { name: '429' })).toBeVisible()
+  for (const status of ['401', '429']) await expect(page.getByRole('cell', { name: status })).toBeVisible()
   if (!isMobile(page)) {
     await page.getByRole('navigation', { name: 'API reference' }).getByRole('link', { name: 'Errors' }).click()
     await expect(page).toHaveURL(/#errors$/)

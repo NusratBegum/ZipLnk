@@ -9,11 +9,6 @@ export interface ShortLink {
   expires_at: string | null
 }
 
-export interface AnalyticsResponse {
-  items: ShortLink[]
-  total_clicks: number
-}
-
 interface ValidationIssue {
   loc?: Array<string | number>
   msg?: string
@@ -30,56 +25,42 @@ export interface ShortenPayload {
 }
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
-export const MAX_HISTORY = 100 // backend accepts at most 100 codes per analytics call
+export const MAX_LINKS = 500 // the most one GET /links call returns
 export const ALIAS_RE = /^[A-Za-z0-9_-]{3,32}$/
-const STORAGE_CODES = 'ziplnk-codes'
 
-// ---------- storage (wrapped: private mode / blocked storage must not break the app) ----------
+export type GetToken = (options?: { skipCache?: boolean }) => Promise<string | null>
 
-export function readCodes(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_CODES) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter((c): c is string => typeof c === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-export function writeCodes(codes: string[]): void {
-  try {
-    localStorage.setItem(STORAGE_CODES, JSON.stringify(codes))
-  } catch {
-    /* history just won't persist */
-  }
-}
-
-// ---------- requests ----------
-
-export async function apiShorten(body: ShortenPayload): Promise<ShortLink> {
+/** Session tokens last a minute, so every request asks Clerk for the current one. A 401 gets one try with a fresh token. */
+async function request(getToken: GetToken, path: string, init: RequestInit = {}): Promise<Response> {
+  const send = async (skipCache: boolean) =>
+    fetch(`${API_URL}/api/v1${path}`, { ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getToken({ skipCache })}` } })
   let res: Response
   try {
-    res = await fetch(`${API_URL}/api/v1/shorten`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    res = await send(false)
+    if (res.status === 401) res = await send(true)
   } catch {
-    throw new Error("Can't reach ZipLnk. Check your connection.")
+    throw new Error('Can’t reach ZipLnk. Check your connection.')
   }
-  const data = (await res.json().catch(() => ({}))) as ShortLink & ApiErrorBody
-  if (res.ok) return data
-  throw new Error(errorMessage(res.status, data))
+  if (res.ok) return res
+  throw new Error(errorMessage(res.status, (await res.json().catch(() => ({}))) as ApiErrorBody))
 }
 
-export async function apiAnalytics(codes: string[]): Promise<AnalyticsResponse> {
-  const params = new URLSearchParams({ limit: String(MAX_HISTORY) })
-  codes.forEach((c) => params.append('codes', c))
-  const res = await fetch(`${API_URL}/api/v1/analytics?${params}`)
-  if (!res.ok) throw new Error(`analytics ${res.status}`)
-  return (await res.json()) as AnalyticsResponse
+export async function apiShorten(getToken: GetToken, body: ShortenPayload): Promise<ShortLink> {
+  return (await (await request(getToken, '/shorten', { method: 'POST', body: JSON.stringify(body) })).json()) as ShortLink
+}
+
+/** Your links, newest first. */
+export async function apiLinks(getToken: GetToken, limit: number): Promise<ShortLink[]> {
+  return ((await (await request(getToken, `/links?limit=${limit}`)).json()) as { items: ShortLink[] }).items
+}
+
+export async function apiDelete(getToken: GetToken, code: string): Promise<void> {
+  await request(getToken, `/links/${code}`, { method: 'DELETE' })
 }
 
 export function errorMessage(status: number, data: ApiErrorBody): string {
+  if (status === 401) return 'Your session ended. Reload the page and sign in again.'
+  if (status === 404) return 'That link is already gone.'
   if (status === 409) return typeof data.detail === 'string' ? data.detail : 'Alias already taken.'
   if (status === 422 && Array.isArray(data.detail)) {
     const first = data.detail[0]
