@@ -4,7 +4,7 @@ import { ALIAS_RE, API_URL, MAX_HISTORY, apiAnalytics, apiShorten, readCodes, wr
 import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { AlertIcon, ArrowIcon, LinkIcon, MoonIcon, SunIcon } from '../components/icons'
-import { CopyButton, Kbd, LinkRow, Logo, NodeRail, SPRING, Telemetry, useClipboard } from '../components/link-kit'
+import { CopyButton, Kbd, LinkRow, Logo, NodeRail, ShortUrl, SPRING, Telemetry, useClipboard } from '../components/link-kit'
 import { LinkSheet } from '../components/link-sheet'
 import { Button } from '../components/ui/button'
 
@@ -192,7 +192,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
         >
           <div className="overflow-hidden">
             <div className="flex h-12 items-center border-t border-line px-3.5 font-mono text-[12px] sm:h-10">
-              <span className="text-faint" aria-hidden="true">{host}/</span>
+              <span className="text-faint" aria-hidden="true"><span className="hidden sm:inline">{host}</span>/</span>
               <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias (3–32 letters, numbers, - or _)</label>
               <input
                 ref={aliasRef}
@@ -243,9 +243,10 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
                 href={result.short_url}
                 target="_blank"
                 rel="noreferrer"
+                aria-label={displayUrl(result.short_url)}
                 className="inline-flex min-h-11 min-w-0 items-center truncate font-medium tracking-tight text-ink underline-offset-4 hover:underline sm:min-h-0 dark:text-neutral-200"
               >
-                {displayUrl(result.short_url)}
+                <ShortUrl link={result} />
               </a>
             </span>
             <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} />

@@ -3,7 +3,7 @@ import { encode } from 'uqr'
 import type { ShortLink } from '../lib/api'
 import { displayUrl, expiryLabel, isExpired, plural } from '../lib/format'
 import { DownloadIcon, ExternalIcon, XIcon } from './icons'
-import { CopyButton } from './link-kit'
+import { CopyButton, ShortUrl } from './link-kit'
 import { Button } from './ui/button'
 
 /** QR modules as one SVG path. Black on white in both themes: scanners need the contrast. */
@@ -93,7 +93,7 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announ
           </div>
 
           <div className="flex items-center justify-between gap-2 rounded-md bg-field py-1 pr-1 pl-3 font-mono text-[12px]">
-            <span className="truncate">{displayUrl(shown.short_url)}</span>
+            <span className="flex min-w-0 overflow-hidden"><ShortUrl link={shown} /></span>
             <CopyButton text={shown.short_url} copied={copied} onCopy={onCopy} />
           </div>
 

@@ -103,6 +103,16 @@ export function CopyButton({ text, copied, onCopy, label }: { text: string; copi
   )
 }
 
+/** A short link on one line: when space runs out the host is cut, not the code. */
+export function ShortUrl({ link }: { link: ShortLink }) {
+  return (
+    <>
+      <span className="truncate">{displayUrl(link.short_url).slice(0, -link.short_code.length - 1)}</span>
+      <span className="shrink-0">/{link.short_code}</span>
+    </>
+  )
+}
+
 /** File glyph with a folded corner and the host initial: structural geometry, no network fetch. */
 export function FileGlyph({ url }: { url: string }) {
   const initial = hostOf(url).charAt(0).toUpperCase()
