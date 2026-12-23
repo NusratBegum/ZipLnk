@@ -1,6 +1,5 @@
 # ZipLnk
 
-[![CI](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml)
 [![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0000ee)](https://ziplnk-eight.vercel.app)
 [![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-551a8b)](https://ziplnk-b8ba9033.fastapicloud.dev/docs)
 
