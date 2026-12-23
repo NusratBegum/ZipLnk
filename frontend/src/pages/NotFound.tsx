@@ -22,7 +22,7 @@ export default function NotFound() {
               <span className="truncate">404 · {tag}</span>
             </p>
             <div className="absolute bottom-0 left-0 max-w-[430px] max-sm:static max-sm:mt-34">
-              <p className="text-lg leading-normal sm:text-xl">The short code doesn’t exist, or it expired. Check the link with whoever shared it.</p>
+              <p className="text-lg leading-normal sm:text-xl">The short code doesn’t exist, or the link was stopped. Check the link with whoever shared it.</p>
             </div>
           </div>
           <div className="mt-8 flex flex-wrap gap-2.5">

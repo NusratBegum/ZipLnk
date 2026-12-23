@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiLinks, errorMessage } from './api'
-import { displayUrl, expiryLabel, isExpired, looksLikeUrl, normalizeUrl, plural } from './format'
+import { displayUrl, expiryLabel, isExpired, looksLikeUrl, normalizeUrl, plural, timeLeft } from './format'
 
 describe('format', () => {
   it('adds https:// to bare domains and leaves schemes alone', () => {
@@ -57,7 +57,8 @@ describe('expiry', () => {
     expect(expiryLabel('2026-11-23T12:00:00Z', now)).toBe('Expires in 7 days')
     expect(expiryLabel('2026-11-23T12:00:30Z', now - 30_000)).toBe('Expires in 7 days') // stale clock
     expect(expiryLabel('2026-11-17T22:00:00Z', now)).toBe('Expires in 1 day')
-    expect(expiryLabel('2026-11-16T11:59:59Z', now)).toBe('Expired')
+    expect(expiryLabel('2026-11-16T11:59:59Z', now)).toBe('Stopped')
     expect(isExpired(null, now)).toBe(false)
+    expect(['2026-11-21T12:00:00Z', '2026-11-17T00:00:00Z', '2026-11-16T11:59:59Z'].map((t) => timeLeft(t, now))).toEqual(['5 days left', 'Under a day left', 'Stopped'])
   })
 })

@@ -246,6 +246,75 @@ test('app: expiry option, details sheet with QR download, delete asks first', as
   await expectNoHorizontalScroll(page)
 })
 
+test('app: a link can be sent somewhere else, stopped and started again', async ({ page, request, user }) => {
+  const made = await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/before', expires_in_days: 7 } })
+  const { short_code: code, short_url, expires_at } = await made.json()
+  const opens = async () => (await request.get(short_url, { maxRedirects: 0 })).headers()['location']
+  const listed = async () => (await (await request.get(`${API}/api/v1/links`, { headers: as(user) })).json()).items[0]
+  const row = page.locator('main li')
+  const sheet = page.getByRole('dialog', { name: `/${code}`, exact: true })
+  const form = page.getByRole('dialog', { name: `Edit /${code}` })
+  const pick = (name: string) => form.getByRole('radio', { name, exact: true }).locator('..').click()
+  const save = form.getByRole('button', { name: 'Save changes' })
+  await page.goto('/app')
+  await row.getByRole('button', { name: /^\// }).click()
+
+  // Cancel changes nothing and puts the focus back.
+  await sheet.getByRole('button', { name: 'Edit link' }).click()
+  await expect(form.getByRole('heading')).toBeFocused()
+  await expect(form.getByRole('radio', { name: '7 days left' })).toBeChecked()
+  await expectTouchTargets(page)
+  await expectNoHorizontalScroll(page)
+  await form.getByLabel('Goes to').fill('https://example.com/never-saved')
+  await form.getByRole('button', { name: 'Cancel' }).click()
+  await expect(sheet.getByRole('button', { name: 'Edit link' })).toBeFocused()
+  await expect(sheet).toContainText('https://example.com/before')
+
+  // A typo is explained on the spot. Fixing it changes the address and leaves the expiry alone.
+  await sheet.getByRole('button', { name: 'Edit link' }).click()
+  await form.getByLabel('Goes to').fill('not a url')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('doesn’t look like a web address')
+  await expect(form.getByLabel('Goes to')).toBeFocused()
+  await form.getByLabel('Goes to').fill('example.com/after')
+  await form.getByLabel('Goes to').press('Enter')
+  await expect(sheet).toContainText('https://example.com/after')
+  expect(await opens()).toBe('https://example.com/after')
+  expect(Date.parse((await listed()).expires_at)).toBe(Date.parse(expires_at))
+
+  // Stop it, then start it again.
+  await sheet.getByRole('button', { name: 'Edit link' }).click()
+  await pick('Stop now')
+  await expect(form).toContainText('Stops for everyone as soon as you save')
+  await save.click()
+  await expect(sheet).toContainText('Stopped')
+  expect(await opens()).toBeUndefined()
+  await expect(row).toContainText('Stopped')
+
+  await sheet.getByRole('button', { name: 'Edit link' }).click()
+  await expect(form.getByRole('radio', { name: 'Stopped' })).toBeChecked()
+  await expect(form.getByRole('radio', { name: 'Stop now' })).toHaveCount(0)
+  await pick('Never')
+  await expect(form).toContainText('Starts working again as soon as you save')
+  await save.click()
+  await expect(sheet).toContainText('Never expires')
+  expect(await opens()).toBe('https://example.com/after')
+})
+
+test('app: a failed edit says so and keeps what was typed', async ({ page, request, user, consoleErrors }) => {
+  await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/keep' } })
+  await page.goto('/app')
+  await page.route(`${API}/api/v1/links/*`, (route) => (route.request().method() === 'PATCH' ? route.abort() : route.continue()))
+  await page.locator('main li').getByRole('button', { name: /^\// }).click()
+  await page.getByRole('button', { name: 'Edit link' }).click()
+  await page.getByLabel('Goes to').fill('https://example.com/new')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('alert')).toContainText('Can’t reach ZipLnk')
+  await expect(page.getByLabel('Goes to')).toHaveValue('https://example.com/new')
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  expect(consoleErrors.splice(0).every((e) => e.includes('ERR_FAILED'))).toBe(true)
+})
+
 test('app: a failed delete says so and keeps the link', async ({ page, request, user, consoleErrors }) => {
   await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/keep' } })
   await page.goto('/app')
@@ -324,7 +393,7 @@ test('reference: endpoints, rules and errors are documented', async ({ page }) =
   await page.goto('/reference')
   await expect(page.getByRole('heading', { level: 1, name: 'API reference' })).toBeVisible()
   await expectNothingHidden(page)
-  for (const name of ['Sign-in and keys', 'POST /api/v1/shorten', 'GET /api/v1/links', 'DELETE /api/v1/links/{short_code}', 'GET /{short_code}', 'Errors']) {
+  for (const name of ['Sign-in and keys', 'POST /api/v1/shorten', 'GET /api/v1/links', 'PATCH /api/v1/links/{short_code}', 'DELETE /api/v1/links/{short_code}', 'GET /{short_code}', 'Errors']) {
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(name.replace(/[{}/]/g, '\\$&')) })).toBeVisible()
   }
   for (const status of ['401', '429']) await expect(page.getByRole('cell', { name: status })).toBeVisible()

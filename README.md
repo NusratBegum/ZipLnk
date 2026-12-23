@@ -18,6 +18,7 @@
 - **Watch clicks arrive live:** the dashboard refreshes counts every 5 seconds while the tab is open.
 - **Share anywhere:** copy in one tap, or download a print-ready QR code.
 - **Set an expiry** (1, 7 or 30 days); expired links stop redirecting.
+- **Change your mind:** send a link somewhere else, or stop it and start it again. The short link and its QR code stay the same.
 - **Your links, on every device:** sign in with Google or an email code. Only you can see or delete your links; anyone can open them.
 - **Script it:** the app is a client of the same public JSON API.
 
@@ -59,9 +60,11 @@ flowchart LR
 
 **Collisions are the database's job.** Codes are 6 random Base62 characters from `secrets` (62⁶ ≈ 56.8 billion). A unique index decides; on a collision the insert fails atomically and the API retries with a new code (5 attempts, then `503`). A taken custom alias is a clean `409`, never a silent overwrite.
 
-**Sign-in guards your links, not your visitors.** Creating, listing and deleting need a Clerk session token, which the API verifies itself against Clerk's public keys and accepts only from the site's own address. The redirect never touches Clerk, so short links stay fast and keep working if sign-in is down. Someone else's link and a missing link give the same `404`, so nobody can probe for codes.
+**Sign-in guards your links, not your visitors.** Creating, listing, editing and deleting need a Clerk session token, which the API verifies itself against Clerk's public keys and accepts only from the site's own address. The redirect never touches Clerk, so short links stay fast and keep working if sign-in is down. Someone else's link and a missing link give the same `404`, so nobody can probe for codes.
 
 **Deleted codes are never reused.** Deleting a link erases its destination and owner but keeps the code reserved. A printed QR code can stop working; it can never start pointing at a stranger's page.
+
+**Stopping a link is just an expiry.** There is no separate "paused" state: stopping sets the expiry in the past, and picking a new one starts the link again. The redirect keeps its one condition and the table keeps its columns. The stop is dated a day back, so a phone whose clock runs behind doesn't show a stopped link as working.
 
 **Least privilege in production.** The API connects as `ziplnk_api`, a login that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
 
@@ -84,9 +87,9 @@ flowchart LR
 
 | Suite | Tool | Covers | Count |
 |---|---|---|---|
-| API and data layer | PyTest | sign-in checks, ownership, deleting, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 39 |
+| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 49 |
 | Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 6 |
-| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, deleting with a confirmation, no console errors, no sideways scroll, touch-target sizes, rate limiting | 52 |
+| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, no console errors, no sideways scroll, touch-target sizes, rate limiting | 56 |
 
 CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data. Clerk is replaced by a stand-in that signs tokens with a key made for each run; the API verifies them for real.
 
@@ -126,6 +129,7 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 |---|---|---|
 | `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` with the link. `409` alias taken, `422` invalid input, `429` over the per-account limit (`Retry-After` header). |
 | `GET` | `/api/v1/links?limit=100&offset=0` | Your links with their click counts, newest first. |
+| `PATCH` | `/api/v1/links/{short_code}` | Body `{long_url?, expires_in_days?}` → `200` with the link. Only what you send changes; `0` days stops the link, `null` means it never expires. `404` if it isn't yours or doesn't exist. |
 | `DELETE` | `/api/v1/links/{short_code}` | `204`. The link stops working for everyone and its code is never reused. `404` if it isn't yours or doesn't exist. |
 | `GET` | `/{short_code}` | `302` to the long URL and counts the click. Unknown or expired: browsers go to the site's not-found page, API clients get a JSON `404`. |
 | `GET` | `/health` | Liveness check. |
@@ -142,7 +146,7 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 backend/app/
   routes.py      HTTP only: status codes, error mapping, rate-limit dependency
   auth.py        Who is calling: Clerk session token or API key to a user id
-  crud.py        Every query: create (collision retry), resolve-and-count, list, delete
+  crud.py        Every query: create (collision retry), resolve-and-count, list, edit, delete
   schemas.py     Request/response models and input validation
   models.py      The urls table (unique short_code, owner)
   database.py    Async engine (SQLite or hosted Postgres), sessions
@@ -151,7 +155,7 @@ backend/app/
   main.py        App factory: CORS, error handlers, lifespan, routers
 frontend/src/
   pages/         Home (landing), Dashboard (the app), Reference, NotFound
-  components/    link-kit (rows, live counts, copy), link-sheet (details + QR), site chrome, shadcn/ui
+  components/    link-kit (rows, live counts, copy), link-sheet (details, QR, edit, delete), site chrome, shadcn/ui
   lib/           API client and types, formatting, theme
 frontend/e2e/    Playwright suites: api, desktop, mobile, rate-limit
 ```
@@ -162,7 +166,7 @@ Design tokens, type and motion rules: [`DESIGN.md`](DESIGN.md). Product context:
 
 One FastAPI process won't do that, but nothing in the design blocks it:
 
-1. **Cache the redirect.** Put Redis or an edge key-value store in front of `short_code → long_url`. A destination never changes, so entries only need clearing when a link is deleted or expires, and the database leaves the read path.
+1. **Cache the redirect.** Put Redis or an edge key-value store in front of `short_code → long_url`. Entries only need clearing when a link is edited, deleted or expires, so the database leaves the read path.
 2. **Stop writing per click.** Queue click events and increment counts in batches every few seconds; today every click is a database write.
 3. **Scale out.** The API is stateless, so it can run many instances behind a load balancer, with read replicas and the connection pooler for the database.
 4. **Share the rate limit.** Counters live in each process today; move them to Redis so the limit holds across instances.
@@ -170,7 +174,6 @@ One FastAPI process won't do that, but nothing in the design blocks it:
 ## Roadmap
 
 - **Per-link analytics:** clicks over time, referrers, devices and countries.
-- **Managing links:** change a destination or expiry, pause a link.
 - **A short custom domain.** Today's links are longer than they should be.
 - **Redis** for the rate limiter and a redirect cache.
 - **Alembic migrations.**

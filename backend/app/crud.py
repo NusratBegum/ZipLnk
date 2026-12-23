@@ -4,6 +4,7 @@ import secrets
 import string
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
@@ -91,6 +92,29 @@ async def list_urls(session: AsyncSession, owner_id: str, limit: int = 100, offs
         .offset(offset)
     )
     return (await session.execute(stmt)).scalars().all()
+
+
+async def update_url(session: AsyncSession, short_code: str, owner_id: str, changes: dict[str, Any]) -> URL | None:
+    """Apply an UpdateLinkRequest's sent fields. None when the owner has no such link.
+
+    One UPDATE that checks the owner, so an edit can't bring back a link that is being deleted at the same moment.
+    """
+    values: dict[str, Any] = {"owner_id": owner_id}  # unchanged; keeps the statement valid when nothing else is sent
+    if changes.get("long_url"):
+        values["long_url"] = changes["long_url"]
+    if "expires_in_days" in changes:
+        days = changes["expires_in_days"]
+        # Stopping (0) is dated a day back, so it reads as stopped on devices whose clock runs behind.
+        values["expires_at"] = None if days is None else utcnow() + timedelta(days=days or -1)
+    stmt = (
+        update(URL)
+        .where(col(URL.short_code) == short_code, col(URL.owner_id) == owner_id)
+        .values(**values)
+        .returning(URL)
+    )
+    url = (await session.execute(stmt)).scalar_one_or_none()
+    await session.commit()
+    return url
 
 
 async def retire_url(session: AsyncSession, short_code: str, owner_id: str) -> bool:

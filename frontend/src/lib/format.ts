@@ -15,14 +15,33 @@ export function looksLikeUrl(url: string): boolean {
   }
 }
 
+/** What to say about an address that can't be shortened, or '' when it looks fine. */
+export function urlProblem(url: string): string {
+  if (!url) return 'Paste a URL.'
+  return looksLikeUrl(url) ? '' : 'That doesn’t look like a web address. Try something like example.com/page.'
+}
+
 export const isExpired = (expiresAt: string | null, now: number) => expiresAt !== null && Date.parse(expiresAt) <= now
+
+const DAY_MS = 86_400_000
+/** 0 means under a day. Round, not ceil: `now` can trail the real time by up to 30s, and a 7-day link must not read "8 days". */
+function daysLeft(expiresAt: string, now: number): number {
+  const ms = Date.parse(expiresAt) - now
+  return ms < DAY_MS ? 0 : Math.round(ms / DAY_MS)
+}
 
 export function expiryLabel(expiresAt: string | null, now: number): string {
   if (!expiresAt) return 'Never expires'
-  if (isExpired(expiresAt, now)) return 'Expired'
-  const ms = Date.parse(expiresAt) - now
-  // Round, not ceil: `now` can trail the real time by up to 30s, and a 7-day link must not read "8 days".
-  return ms < 86_400_000 ? 'Expires within a day' : `Expires in ${plural(Math.round(ms / 86_400_000), 'day')}`
+  if (isExpired(expiresAt, now)) return 'Stopped'
+  const days = daysLeft(expiresAt, now)
+  return days ? `Expires in ${plural(days, 'day')}` : 'Expires within a day'
+}
+
+/** The same, short enough for the "leave it as it is" chip. */
+export function timeLeft(expiresAt: string, now: number): string {
+  if (isExpired(expiresAt, now)) return 'Stopped'
+  const days = daysLeft(expiresAt, now)
+  return days ? `${plural(days, 'day')} left` : 'Under a day left'
 }
 
 const nf = new Intl.NumberFormat()

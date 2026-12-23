@@ -24,6 +24,12 @@ export interface ShortenPayload {
   expires_in_days?: number
 }
 
+/** Only the fields that are sent change. 0 days stops the link, null means it never expires. */
+export interface LinkChanges {
+  long_url?: string
+  expires_in_days?: number | null
+}
+
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 export const MAX_LINKS = 500 // the most one GET /links call returns
 export const ALIAS_RE = /^[A-Za-z0-9_-]{3,32}$/
@@ -52,6 +58,10 @@ export async function apiShorten(getToken: GetToken, body: ShortenPayload): Prom
 /** Your links, newest first. */
 export async function apiLinks(getToken: GetToken, limit: number): Promise<ShortLink[]> {
   return ((await (await request(getToken, `/links?limit=${limit}`)).json()) as { items: ShortLink[] }).items
+}
+
+export async function apiUpdate(getToken: GetToken, code: string, changes: LinkChanges): Promise<void> {
+  await request(getToken, `/links/${code}`, { method: 'PATCH', body: JSON.stringify(changes) })
 }
 
 export async function apiDelete(getToken: GetToken, code: string): Promise<void> {

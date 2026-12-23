@@ -1,7 +1,7 @@
 # Design
 
 **Link colours** (approved Dec 2026). Token source of truth: `frontend/src/index.css`.
-Figma, page "v4 — Link colours": https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=38-20 (Home, app and phone frames; light and dark app). Account screens: [node 43:111](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=43-111). Older pages in the file show the previous look.
+Figma, page "v4 — Link colours": https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=38-20 (Home, app and phone frames; light and dark app). Account screens: [node 43:111](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=43-111). Editing and stopping a link: [node 47:487](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487). Older pages in the file show the previous look.
 
 ## The idea
 A browser already has colours for links: blue before you click, purple after. ZipLnk counts clicks, so those two colours are the brand and they mean something. A short link is blue until its first click, then purple. Yellow is the short link itself.

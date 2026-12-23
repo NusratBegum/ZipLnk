@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import { encode } from 'uqr'
-import type { ShortLink } from '../lib/api'
-import { displayUrl, expiryLabel, isExpired, plural } from '../lib/format'
+import type { LinkChanges, ShortLink } from '../lib/api'
+import { displayUrl, expiryLabel, isExpired, normalizeUrl, plural, timeLeft, urlProblem } from '../lib/format'
 import { AlertIcon, DownloadIcon, ExternalIcon, XIcon } from './icons'
-import { CopyButton, ShortUrl } from './link-kit'
+import { CopyButton, EXPIRY, ExpiryPicker, ShortUrl, type Expiry } from './link-kit'
 import { Button } from './ui/button'
 
 /** QR modules as one SVG path. Black on white in both themes: scanners need the contrast. */
@@ -70,22 +70,105 @@ function ConfirmDelete({ code, titleId, onKeep, onDelete }: { code: string; titl
   )
 }
 
+/** Second step of Edit link: where it goes and when it expires. Only what was changed is sent. */
+function EditLink({ link, now, titleId, onDone, onSave }: { link: ShortLink; now: number; titleId: string; onDone: () => void; onSave: Props['onSave'] }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const ids = useId()
+  const [url, setUrl] = useState(link.long_url)
+  const [current] = useState<Expiry>(link.expires_at ? undefined : null)
+  const [expiry, setExpiry] = useState(current)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const stopped = isExpired(link.expires_at, now)
+
+  // Not the address field: that would open a phone's keyboard over the rest of the sheet.
+  useEffect(() => title.current?.focus(), [])
+
+  const fail = (message: string) => {
+    setError(message)
+    input.current?.focus()
+  }
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const longUrl = normalizeUrl(url)
+    const problem = longUrl !== link.long_url && urlProblem(longUrl)
+    if (problem) return fail(problem)
+    setBusy(true)
+    setError('')
+    try {
+      await onSave(link.short_code, {
+        ...(longUrl !== link.long_url && { long_url: longUrl }),
+        ...(expiry !== current && { expires_in_days: expiry }),
+      })
+      onDone()
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Server error. Try again.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-6 p-5 sm:p-8">
+      <h2 ref={title} id={titleId} tabIndex={-1} className="rounded-lg text-[28px] leading-tight font-extrabold tracking-[-0.015em] [overflow-wrap:anywhere]">Edit <span className="font-mono font-bold">/{link.short_code}</span></h2>
+      <div>
+        <label htmlFor={`${ids}-url`} className="text-muted">Goes to</label>
+        <input
+          ref={input}
+          id={`${ids}-url`}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value)
+            setError('')
+          }}
+          aria-invalid={!!error}
+          aria-describedby={`${ids}-note`}
+          className={`mt-2 h-12 w-full rounded-full border-[1.5px] bg-bg px-5 text-[17px] ${error ? 'border-error' : 'border-muted'}`}
+        />
+        <div id={`${ids}-note`} className="mt-2">
+          {error
+            ? <p role="alert" className="flex items-start gap-2 font-medium text-error"><AlertIcon size={18} className="mt-0.75 shrink-0" />{error}</p>
+            : <p className="text-[15px] text-muted">The short link and its QR code stay the same.</p>}
+        </div>
+      </div>
+      <div>
+        <ExpiryPicker
+          options={[...(link.expires_at ? [[undefined, timeLeft(link.expires_at, now)] as [Expiry, string]] : []), ...EXPIRY, ...(stopped ? [] : [[0, 'Stop now'] as [Expiry, string]])]}
+          value={expiry}
+          onChange={setExpiry}
+        />
+        {expiry === 0 && <p className="mt-2 text-[15px] text-muted">Stops for everyone as soon as you save. To start it again, come back and pick a new expiry.</p>}
+        {stopped && expiry !== current && <p className="mt-2 text-[15px] text-muted">Starts working again as soon as you save.</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" className="h-12 px-3" onClick={onDone}>Cancel</Button>
+        <Button type="submit" className="h-12 px-3" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
+      </div>
+    </form>
+  )
+}
+
 type Props = {
   link: ShortLink | null
   now: number
   copied: string | null
   onCopy: (text: string) => void
   onClose: () => void
+  onSave: (code: string, changes: LinkChanges) => Promise<void>
   onDelete: (code: string) => Promise<void>
   announce: (message: string) => void
 }
 
 /** Link details: a centred dialog on desktop, a bottom sheet on phones. Native <dialog> gives focus trap, Esc and focus return. */
-export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announce }: Props) {
+export function LinkSheet({ link, now, copied, onCopy, onClose, onSave, onDelete, announce }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const qr = useRef<SVGSVGElement>(null)
   const titleId = useId()
-  const [step, setStep] = useState<'details' | 'confirm' | 'kept'>('details')
+  const [step, setStep] = useState<'details' | 'edit' | 'edited' | 'confirm' | 'kept'>('details')
   const last = useRef(link) // keep the content on screen while the dialog fades out
   if (link) last.current = link
   const shown = link ?? last.current
@@ -99,7 +182,7 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announ
     if (!link && el?.open) el.close()
   }, [link])
 
-  const expired = shown ? isExpired(shown.expires_at, now) : false
+  const stopped = shown ? isExpired(shown.expires_at, now) : false
   return (
     <dialog
       ref={dialog}
@@ -109,7 +192,8 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announ
       className="m-auto w-[calc(100%-2rem)] max-w-[460px] translate-y-3 rounded-[32px] bg-surface p-0 text-ink opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-out-expo backdrop:bg-[#05031a]/70 open:translate-y-0 open:opacity-100 motion-reduce:transition-none max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none starting:open:translate-y-3 starting:open:opacity-0"
     >
       {shown && step === 'confirm' && <ConfirmDelete code={shown.short_code} titleId={titleId} onKeep={() => setStep('kept')} onDelete={onDelete} />}
-      {shown && step !== 'confirm' && (
+      {shown && step === 'edit' && <EditLink link={shown} now={now} titleId={titleId} onDone={() => setStep('edited')} onSave={onSave} />}
+      {shown && step !== 'confirm' && step !== 'edit' && (
         <div className="space-y-6 p-5 sm:p-8">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -139,7 +223,7 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announ
             ].map(([term, value]) => (
               <div key={term}>
                 <dt className="text-[15px] text-muted">{term}</dt>
-                <dd className={`font-semibold ${term === 'Expiry' && expired ? 'text-error' : ''}`}>{value}</dd>
+                <dd className={`font-semibold ${term === 'Expiry' && stopped ? 'text-error' : ''}`}>{value}</dd>
               </div>
             ))}
           </dl>
@@ -163,12 +247,10 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onDelete, announ
             </Button>
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-5">
-            <p className="text-[15px] leading-snug text-muted">Deleting stops the link for everyone.</p>
-            {/* Coming back from "Keep link" puts the focus where it was. */}
-            <Button autoFocus={step === 'kept'} variant="ghost" className="text-error hover:bg-bg" onClick={() => setStep('confirm')}>
-              Delete
-            </Button>
+          {/* Coming back from either step puts the focus where it was. */}
+          <div className="grid grid-cols-2 gap-2 border-t border-line pt-5">
+            <Button autoFocus={step === 'edited'} variant="outline" className="px-3" onClick={() => setStep('edit')}>Edit link</Button>
+            <Button autoFocus={step === 'kept'} variant="ghost" className="px-3 text-error hover:bg-bg" onClick={() => setStep('confirm')}>Delete</Button>
           </div>
         </div>
       )}

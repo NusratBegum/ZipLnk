@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AnimatePresence, motion, type Transition } from 'motion/react'
 import type { ShortLink } from '../lib/api'
 import { displayUrl, isExpired, plural } from '../lib/format'
@@ -93,7 +93,8 @@ export function ShortUrl({ link }: { link: ShortLink }) {
 /** One row of the Links panel. The code is link-blue until its first click, then visited-purple. `layout` makes
  *  prepends cascade existing rows down. With `onOpen` (the dashboard) the row opens the details sheet. */
 export function LinkRow({ link, now, copied, onCopy, onOpen }: { link: ShortLink; now: number; copied: string | null; onCopy: (t: string) => void; onOpen: (code: string) => void }) {
-  const clicks = isExpired(link.expires_at, now) ? 'Expired' : link.click_count ? plural(link.click_count, 'click') : 'No clicks yet'
+  const stopped = isExpired(link.expires_at, now)
+  const clicks = stopped ? 'Stopped' : link.click_count ? plural(link.click_count, 'click') : 'No clicks yet'
   return (
     <motion.li
       layout
@@ -110,13 +111,34 @@ export function LinkRow({ link, now, copied, onCopy, onOpen }: { link: ShortLink
         </span>
         <span className="block truncate text-[15px] text-muted sm:text-base" title={link.long_url}>{displayUrl(link.long_url)}</span>
       </button>
-      <span key={clicks} className="col-start-1 row-start-2 pb-3.5 pl-4.5 text-[15px] font-bold tabular-nums motion-safe:animate-[bump_450ms_var(--ease-out-expo)] sm:col-start-2 sm:row-start-1 sm:p-0 sm:text-lg">
+      <span key={clicks} className={cn('col-start-1 row-start-2 pb-3.5 pl-4.5 text-[15px] font-bold tabular-nums motion-safe:animate-[bump_450ms_var(--ease-out-expo)] sm:col-start-2 sm:row-start-1 sm:p-0 sm:text-lg', stopped && 'text-error')}>
         {clicks}
       </span>
       <div className="col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1">
         <CopyButton text={link.short_url} copied={copied} onCopy={onCopy} />
       </div>
     </motion.li>
+  )
+}
+
+/** Days until a link expires: null never, 0 right away, undefined whatever it is now. */
+export type Expiry = number | null | undefined
+export const EXPIRY: Array<[Expiry, string]> = [[null, 'Never'], [1, '1 day'], [7, '7 days'], [30, '30 days']]
+
+export function ExpiryPicker({ options, value, onChange }: { options: Array<[Expiry, string]>; value: Expiry; onChange: (days: Expiry) => void }) {
+  const id = useId()
+  return (
+    <div role="radiogroup" aria-labelledby={id}>
+      <p id={id} className="text-muted">Expires</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map(([days, label]) => (
+          <label key={label} className="inline-flex h-12 cursor-pointer items-center rounded-full border-[1.5px] border-line px-4 font-semibold transition-colors hover:border-ink has-checked:border-ink has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-(--focus)">
+            <input type="radio" name={id} checked={value === days} onChange={() => onChange(days)} className="sr-only" />
+            {label}
+          </label>
+        ))}
+      </div>
+    </div>
   )
 }
 

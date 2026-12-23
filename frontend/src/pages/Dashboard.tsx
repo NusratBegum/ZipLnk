@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ClerkFailed, ClerkProvider, SignIn, UserButton, useAuth } from '@clerk/react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ALIAS_RE, MAX_LINKS, apiDelete, apiLinks, apiShorten, type ShortLink } from '../lib/api'
-import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
+import { ALIAS_RE, MAX_LINKS, apiDelete, apiLinks, apiShorten, apiUpdate, type LinkChanges, type ShortLink } from '../lib/api'
+import { displayUrl, normalizeUrl, urlProblem } from '../lib/format'
 import { cn } from '../lib/utils'
 import { AlertIcon } from '../components/icons'
-import { CopyButton, LIST, LinkRow, Logo, PILL, PILL_INPUT, Route, ShortUrl, SPRING, useClipboard } from '../components/link-kit'
+import { CopyButton, EXPIRY, ExpiryPicker, LIST, LinkRow, Logo, PILL, PILL_INPUT, Route, ShortUrl, SPRING, useClipboard, type Expiry } from '../components/link-kit'
 import { LinkSheet } from '../components/link-sheet'
 import { ThemeToggle } from '../components/site'
 import { Button } from '../components/ui/button'
@@ -15,7 +15,6 @@ type FieldError = { field: Field; message: string }
 type LoadStatus = 'loading' | 'ok' | 'error'
 const POLL_MS = 5000
 const PAGE_SIZE = 100
-const EXPIRY: Array<[number | null, string]> = [[null, 'Never'], [1, '1 day'], [7, '7 days'], [30, '30 days']]
 /** The URL typed on the home page, which submits here as /app?url=… It stays in the address, so it survives signing in. */
 const typedUrl = () => new URLSearchParams(window.location.search).get('url') ?? ''
 
@@ -74,7 +73,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   const [url, setUrl] = useState(typedUrl)
   const [alias, setAlias] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
-  const [expiry, setExpiry] = useState<number | null>(null) // days; kept between links
+  const [expiry, setExpiry] = useState<Expiry>(null) // kept between links
   const [error, setError] = useState<FieldError | null>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ShortLink | null>(null)
@@ -106,8 +105,8 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
     event.preventDefault()
     const longUrl = normalizeUrl(url)
     const customAlias = optionsOpen ? alias.trim() : ''
-    if (!longUrl) return fail('url', 'Paste a URL.')
-    if (!looksLikeUrl(longUrl)) return fail('url', 'That doesn’t look like a web address. Try something like example.com/page.')
+    const problem = urlProblem(longUrl)
+    if (problem) return fail('url', problem)
     if (customAlias && !ALIAS_RE.test(customAlias)) return fail('alias', 'Alias: 3–32 chars, a–z 0–9 - _')
 
     setBusy(true)
@@ -205,17 +204,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
               </div>
               {error?.field === 'alias' && message}
             </div>
-            <div role="radiogroup" aria-labelledby={`${ids}-expires`}>
-              <p id={`${ids}-expires`} className="text-muted">Expires</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {EXPIRY.map(([days, label]) => (
-                  <label key={label} className="inline-flex h-12 cursor-pointer items-center rounded-full border-[1.5px] border-line px-4 font-semibold transition-colors hover:border-ink has-checked:border-ink has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-(--focus)">
-                    <input type="radio" name={`${ids}-expiry`} checked={expiry === days} onChange={() => setExpiry(days)} className="sr-only" />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </div>
+            <ExpiryPicker options={EXPIRY} value={expiry} onChange={setExpiry} />
           </div>
         </div>
       </div>
@@ -320,6 +309,11 @@ function YourLinks() {
     setAnnouncement(`Short link created: ${displayUrl(link.short_url)}`)
     void refresh()
   }
+  const onSave = async (code: string, changes: LinkChanges) => {
+    await apiUpdate(getToken, code, changes)
+    setAnnouncement(`Saved /${code}`)
+    await refresh() // so the details already show the change when they come back
+  }
   const onDelete = async (code: string) => {
     await apiDelete(getToken, code)
     setOpenCode(null)
@@ -338,6 +332,7 @@ function YourLinks() {
         copied={copied}
         onCopy={(t) => void copy(t)}
         onClose={() => setOpenCode(null)}
+        onSave={onSave}
         onDelete={onDelete}
         announce={setAnnouncement}
       />

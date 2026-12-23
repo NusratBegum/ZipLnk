@@ -13,7 +13,7 @@ from app.config import Settings, get_settings
 from app.database import get_session
 from app.models import URL
 from app.ratelimit import SlidingWindowLimiter, enforce
-from app.schemas import ALIAS_PATTERN, ErrorResponse, LinksResponse, ShortenRequest, URLResponse
+from app.schemas import ALIAS_PATTERN, ErrorResponse, LinksResponse, ShortenRequest, UpdateLinkRequest, URLResponse
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -80,6 +80,20 @@ async def links(
 ) -> LinksResponse:
     urls = await crud.list_urls(session, user, limit=limit, offset=offset)
     return LinksResponse(items=[to_response(u, settings) for u in urls])
+
+
+@api_router.patch("/links/{short_code}", response_model=URLResponse, responses={404: {"model": ErrorResponse}})
+async def update_link(
+    short_code: Annotated[str, Path(pattern=ALIAS_PATTERN)],
+    payload: UpdateLinkRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> URLResponse:
+    url = await crud.update_url(session, short_code, user, payload.model_dump(mode="json", exclude_unset=True))
+    if url is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")  # same answer as delete_link, same reason
+    return to_response(url, settings)
 
 
 @api_router.delete(

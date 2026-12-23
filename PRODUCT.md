@@ -22,7 +22,8 @@ No clutter: one input, an optional custom alias, and a private list of your link
 - Shorten http(s) URLs (max 2048 chars) to a random 6-char Base62 code, or a custom alias (3–32 chars, `A–Z a–z 0–9 _ -`).
 - Alias conflicts return 409 and must be explained plainly.
 - Optional expiry in days (API supports it; UI may omit).
-- Sign-in (Clerk: Google or an email code) is required to create, list or delete links. Opening a short link never needs an account.
+- Sign-in (Clerk: Google or an email code) is required to create, list, edit or delete links. Opening a short link never needs an account.
+- An owner can change where a link goes and when it expires, or stop it and start it again; the code, QR and clicks stay.
 - Deleting a link stops it for everyone, and its code is never reused.
 
 ## Brand Commitments

@@ -22,7 +22,7 @@ and using ZipLnk from a second device all need.
 Built in four parts, each released on its own:
 
 1. **Accounts.** Clerk sign-in (Google or an emailed code), links owned by an account, delete a link.
-2. **Managing links.** Change the destination or expiry, pause a link.
+2. **Managing links.** Change the destination or expiry, stop a link and start it again.
 3. **Statistics per link.** Clicks per day, referring sites, device types. Owner only. No IP addresses stored.
 4. **Trust.** Privacy and Terms pages, "report this link", a blocklist, and deleting an account deletes its links.
 
@@ -70,6 +70,19 @@ Figma, page "v4 — Link colours", frames "App signed out", "App signed in", "Li
 - The daily keepalive job called the endpoint that now needs sign-in; it switches to an unknown short code, which
   reaches the database too.
 - Site copy that promises "no account" changes in the same release.
+
+## Part 2 in detail
+
+- **No separate pause.** A link already stops when its expiry passes, so "Stop now" sets the expiry in the past and a new
+  expiry starts it again. No new column. The price: the old expiry date isn't restored. *(approved)*
+- **Edit is a step inside the details sheet**, like the delete question. The current expiry is the first choice and is
+  already selected, so changing only the address leaves the date alone. *(approved)*
+- **"Stopped" replaces "Expired"**, because it covers both. *(approved)*
+- **The short code can't be edited.** A new code would break links that are already shared. *(call)*
+- `PATCH /api/v1/links/{code}` takes `long_url` and `expires_in_days` (0 stops, null never). Only sent fields change.
+  Same checks as creating; 404 when it isn't yours, the same answer as "doesn't exist".
+
+Figma: https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487
 
 ## Approaches considered
 

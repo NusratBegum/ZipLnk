@@ -8,6 +8,7 @@ const SECTIONS: Array<[string, string]> = [
   ['auth', 'Sign-in and keys'],
   ['shorten', 'POST /shorten'],
   ['links', 'GET /links'],
+  ['edit', 'PATCH /links'],
   ['delete', 'DELETE /links'],
   ['redirect', 'GET /{short_code}'],
   ['errors', 'Errors'],
@@ -44,11 +45,11 @@ function DocTable({ head, rows }: { head: [string, string, string]; rows: Array<
   )
 }
 
-function Endpoint({ id, method, path, children }: { id: string; method: 'GET' | 'POST' | 'DELETE'; path: string; children: ReactNode }) {
+function Endpoint({ id, method, path, children }: { id: string; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-8 space-y-5">
       <h2 id={`${id}-title`} className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-        <span className={cn('rounded-full px-4 py-1.5 font-bold', method === 'POST' ? 'bg-mark text-on-mark' : method === 'DELETE' ? 'bg-error text-surface' : 'bg-link text-surface')}>{method}</span>
+        <span className={cn('rounded-full px-4 py-1.5 font-bold', method === 'POST' ? 'bg-mark text-on-mark' : method === 'DELETE' ? 'bg-error text-surface' : method === 'PATCH' ? 'bg-visited text-surface' : 'bg-link text-surface')}>{method}</span>
         <span className="font-mono text-xl font-bold [overflow-wrap:anywhere] sm:text-2xl">{path}</span>
       </h2>
       {children}
@@ -90,7 +91,7 @@ export default function Reference() {
           <Endpoint id="shorten" method="POST" path="/api/v1/shorten">
             <p className="max-w-[68ch] text-lg leading-normal">Create a short link. Returns 201 with the link, or 409 if the alias is taken.</p>
             <DocTable head={['field', 'type', 'rules']} rows={[
-              ['long_url', 'string', 'Required. http or https only, ≤ 2048 chars, no whitespace or control characters, not a ZipLnk URL.'],
+              ['long_url', 'string', 'Required. http or https only, ≤ 2048 chars once encoded, no whitespace or control characters, not a ZipLnk URL.'],
               ['custom_alias', 'string?', '3–32 chars, ^[A-Za-z0-9_-]+$, not reserved (api, app, docs, health, reference, …). Omit for a random 6-char Base62 code.'],
               ['expires_in_days', 'int?', '1–3650. After expiry the code answers 404.'],
             ]} />
@@ -105,6 +106,16 @@ export default function Reference() {
             <DocTable head={['query', 'type', 'rules']} rows={[
               ['limit', 'int', '1–500, default 100'],
               ['offset', 'int', '≥ 0, default 0'],
+            ]} />
+          </Endpoint>
+
+          <Endpoint id="edit" method="PATCH" path="/api/v1/links/{short_code}">
+            <p className="max-w-[68ch] text-lg leading-normal">
+              Change where a link goes or when it expires. Only the fields you send change; the code and its clicks stay. Answers 200 with the link, or 404 when it isn’t yours or doesn’t exist.
+            </p>
+            <DocTable head={['field', 'type', 'rules']} rows={[
+              ['long_url', 'string?', 'Same rules as when you create a link.'],
+              ['expires_in_days', 'int | null', '0–3650, counted from now. 0 stops the link right away, null means it never expires.'],
             ]} />
           </Endpoint>
 

@@ -1,7 +1,7 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -100,6 +100,7 @@ async def test_custom_alias_conflict_returns_409(client: AsyncClient) -> None:
         {"long_url": "ftp://example.com"},
         {"long_url": "https://exa mple.com"},
         {"long_url": "https://example.com/" + "a" * 2100},
+        {"long_url": "https://example.com/" + "ব" * 300},  # 9 characters each once encoded
         {"long_url": "http://localhost:8000/abc"},
         {"long_url": "https://example.com", "custom_alias": "no/slash"},
         {"long_url": "https://example.com", "custom_alias": "api"},
@@ -198,7 +199,8 @@ async def test_creation_limit_counts_per_account(client: AsyncClient, monkeypatc
 )
 async def test_links_need_a_valid_sign_in(client: AsyncClient, headers: dict[str, str]) -> None:
     code = await shorten(client, "user_ana")
-    for method, path in [("POST", "/api/v1/shorten"), ("GET", "/api/v1/links"), ("DELETE", f"/api/v1/links/{code}")]:
+    link = f"/api/v1/links/{code}"
+    for method, path in [("POST", "/api/v1/shorten"), ("GET", "/api/v1/links"), ("PATCH", link), ("DELETE", link)]:
         r = await client.request(method, path, headers=headers, json={"long_url": "https://example.com"})
         assert (r.status_code, r.headers["www-authenticate"]) == (401, "Bearer"), f"{method} {path}"
     assert (await client.get(f"/{code}", headers=headers)).status_code == 302  # clicking never needs an account
@@ -243,6 +245,61 @@ async def test_deleted_code_stops_working_and_is_never_reused(
     assert (await client.post("/api/v1/shorten", json=again, headers=as_user("user_bo"))).status_code == 409
     async with sessionmaker() as s:  # nothing personal is left behind
         assert (await s.execute(text("SELECT long_url, owner_id FROM urls"))).one() == ("", None)
+
+
+async def edit(client: AsyncClient, code: str, body: dict[str, object], user: str = "user_ana") -> httpx.Response:
+    return await client.patch(f"/api/v1/links/{code}", json=body, headers=as_user(user))
+
+
+async def test_editing_changes_only_what_was_sent(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana", "https://example.com/old", expires_in_days=7)
+    before = (await client.get("/api/v1/links")).json()["items"][0]
+    await client.get(f"/{code}")
+
+    r = await edit(client, code, {"long_url": "https://example.com/new"})
+    assert (r.status_code, r.json()) == (200, {**before, "long_url": "https://example.com/new", "click_count": 1})
+    assert (await client.get(f"/{code}")).headers["location"] == "https://example.com/new"
+
+    r = await edit(client, code, {"expires_in_days": None})
+    assert (r.json()["long_url"], r.json()["expires_at"]) == ("https://example.com/new", None)
+    assert (await edit(client, code, {})).json() == r.json()
+
+
+async def test_a_link_can_be_stopped_and_started_again(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    stopped = (await edit(client, code, {"expires_in_days": 0})).json()
+    assert (await client.get(f"/{code}")).status_code == 404
+    # Well in the past, so a phone whose clock runs behind doesn't show the link as still working.
+    assert datetime.fromisoformat(stopped["expires_at"]) < utcnow() - timedelta(hours=12)
+    assert (await edit(client, code, {"expires_in_days": 1})).status_code == 200
+    assert (await client.get(f"/{code}")).status_code == 302
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"long_url": "javascript:alert(1)"},
+        {"long_url": "http://localhost:8000/loop"},
+        {"long_url": "https://example.com/a b"},
+        {"long_url": ""},
+        {"expires_in_days": -1},
+        {"expires_in_days": 3651},
+    ],
+)
+async def test_editing_validates_like_creating(client: AsyncClient, bad: dict[str, object]) -> None:
+    code = await shorten(client, "user_ana", "https://example.com/safe")
+    assert (await edit(client, code, bad)).status_code == 422
+    assert (await client.get(f"/{code}")).headers["location"] == "https://example.com/safe"
+
+
+async def test_only_the_owner_can_edit_and_deleted_links_stay_deleted(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    takeover = {"long_url": "https://evil.example", "expires_in_days": None}
+    theirs, unknown = await edit(client, code, takeover, "user_bo"), await edit(client, "zzzzzz", takeover, "user_bo")
+    assert (theirs.status_code, theirs.json()) == (unknown.status_code, unknown.json()) == (404, {"detail": "Link not found"})
+    await client.delete(f"/api/v1/links/{code}")
+    assert (await edit(client, code, takeover)).status_code == 404
+    assert (await client.get(f"/{code}")).status_code == 404
 
 
 def clerk_answers(monkeypatch: pytest.MonkeyPatch, answer: httpx.Response | Exception) -> list[httpx.Request]:

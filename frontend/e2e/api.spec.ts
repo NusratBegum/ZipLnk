@@ -55,21 +55,23 @@ for (const [why, body] of [
   })
 }
 
-test('signed out: nothing can be created, listed or deleted, and expired or altered tokens do not help', async ({ request }) => {
+test('signed out: nothing can be created, listed, edited or deleted, and expired or altered tokens do not help', async ({ request }) => {
   const [head, , signature] = tokenFor('user_a').split('.')
   const altered = [head, tokenFor('user_b').split('.')[1], signature].join('.')
   for (const headers of [{}, { Authorization: `Bearer ${tokenFor('user_a', -30)}` }, { Authorization: `Bearer ${altered}` }] as Array<Record<string, string>>) {
     expect((await request.post('/api/v1/shorten', { headers, data: { long_url: 'https://example.com' } })).status()).toBe(401)
     expect((await request.get('/api/v1/links', { headers })).status()).toBe(401)
+    expect((await request.patch('/api/v1/links/abc123', { headers, data: {} })).status()).toBe(401)
     expect((await request.delete('/api/v1/links/abc123', { headers })).status()).toBe(401)
   }
 })
 
-test('ownership: nobody else can list or delete a link, and a deleted code is never handed out again', async ({ request }) => {
+test('ownership: nobody else can list, edit or delete a link, and a deleted code is never handed out again', async ({ request }) => {
   const [ana, bo] = [as(newUser()), as(newUser())]
   const alias = `own-${uid()}`
   await request.post('/api/v1/shorten', { headers: ana, data: { long_url: 'https://example.com/ana', custom_alias: alias } })
   expect((await (await request.get('/api/v1/links', { headers: bo })).json()).items).toEqual([])
+  expect((await request.patch(`/api/v1/links/${alias}`, { headers: bo, data: { long_url: 'https://example.com/bo' } })).status()).toBe(404)
   expect((await request.delete(`/api/v1/links/${alias}`, { headers: bo })).status()).toBe(404)
   expect((await request.get(`/${alias}`, { maxRedirects: 0 })).status()).toBe(302)
 
@@ -91,7 +93,7 @@ test('dead links: browsers go to the site 404 page, API clients get JSON 404', a
 test('CORS: only the ZipLnk frontend origin may call the API from a browser', async ({ request }) => {
   const preflight = (origin: string, method = 'POST') =>
     request.fetch('/api/v1/shorten', { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': 'authorization,content-type' } })
-  for (const method of ['POST', 'DELETE']) {
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
     const ok = await preflight(WEB, method)
     expect(ok.status()).toBe(200)
     expect(ok.headers()['access-control-allow-origin']).toBe(WEB)
