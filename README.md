@@ -1,7 +1,6 @@
 # ZipLnk
 
 [![CI](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml)
-[![Uptime](https://github.com/NusratBegum/ZipLnk/actions/workflows/keepalive.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/keepalive.yml)
 [![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0b0b0d)](https://ziplnk-eight.vercel.app)
 [![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-047857)](https://ziplnk.fastapicloud.dev/docs)
 
@@ -38,7 +37,8 @@ flowchart LR
   U -- "GET /code" --> A
   A -- "302 Location" --> U
   A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls table, RLS on")]
-  G["GitHub Actions"] -. "CI on every push<br/>uptime ping every 6h" .-> A
+  G["GitHub Actions"] -. "CI on every push" .-> A
+  V -. "daily schedule: keepalive ping" .-> A
 ```
 
 | Layer | Stack |
@@ -65,7 +65,7 @@ flowchart LR
 
 **Incident: the API hung on its first quiet week.** Supabase's free tier paused the database after a week without traffic, and the API hung for two minutes per request (HTTP 524). Two fixes followed:
 - **Fail fast:** database connections now time out after 10 seconds, so a request gets an error instead of hanging.
-- **Uptime workflow:** a scheduled job queries the database every 6 hours. That keeps it awake, and a failed run emails the maintainer.
+- **Keepalive:** a daily Vercel schedule calls `frontend/api/keepalive.js`, which queries the database through the API so it never goes a week without traffic. (A first version ran on GitHub Actions and stopped when the account's Actions runs were blocked; Vercel already hosts the site, so the job moved there.)
 
 **No layout shift.** The landing page's looping demo once grew and shrank as it played, pushing the page and making menu jumps land under the header. It now reserves its final size, and an e2e test fails if anything below it moves.
 
