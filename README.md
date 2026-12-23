@@ -26,7 +26,7 @@
 
 Built mobile-first: every page is checked at phone size in CI, with 44px touch targets.
 
-<img alt="ZipLnk on a phone: the landing page, the app with three links, and the link details sheet with its QR code" src="docs/mobile.png">
+<img alt="ZipLnk on a phone: the landing page, the app with three links, and the link details sheet with its QR code and Edit button" src="docs/mobile.png">
 
 ## Architecture
 
