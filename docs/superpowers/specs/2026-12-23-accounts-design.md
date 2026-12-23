@@ -57,6 +57,11 @@ Built in four parts, each released on its own:
 `urls` gains a nullable `owner_id` (Clerk's user id) and an index on `(owner_id, created_at)`. The server's database
 login keeps its current rights: read, insert and update, no delete. No name or email address is stored in our database.
 
+### Screens
+
+Figma, page "v4 — Link colours", frames "App signed out", "App signed in", "Link sheet — Delete confirmation" and
+"Home — Pair, with accounts": https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=43-111
+
 ### Constraints
 
 - Clerk's production mode needs a domain we own. Until there is one, the site runs on Clerk's development mode:
