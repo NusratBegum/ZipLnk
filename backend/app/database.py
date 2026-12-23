@@ -44,7 +44,8 @@ SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=
 
 
 async def init_db(target: AsyncEngine = engine) -> None:
-    # shortcut: create_all instead of migrations, switch to Alembic once the schema changes in prod.
+    # Creates missing tables only (local SQLite, tests). Changes to the live table are the SQL files in
+    # supabase/migrations: the API's own database login may not alter tables.
     import app.models  # noqa: F401  registers tables on SQLModel.metadata
 
     async with target.begin() as conn:

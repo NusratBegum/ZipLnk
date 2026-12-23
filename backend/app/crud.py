@@ -31,6 +31,7 @@ def generate_short_code(length: int = 6) -> str:
 async def create_url(
     session: AsyncSession,
     long_url: str,
+    owner_id: str | None = None,
     custom_alias: str | None = None,
     expires_in_days: int | None = None,
     code_length: int = 6,
@@ -41,7 +42,12 @@ async def create_url(
     attempts = 1 if custom_alias else max_attempts
 
     for _ in range(attempts):
-        url = URL(long_url=long_url, short_code=custom_alias or generate_short_code(code_length), expires_at=expires_at)
+        url = URL(
+            long_url=long_url,
+            short_code=custom_alias or generate_short_code(code_length),
+            owner_id=owner_id,
+            expires_at=expires_at,
+        )
         session.add(url)
         try:
             await session.commit()
@@ -76,10 +82,28 @@ async def resolve_and_count(session: AsyncSession, short_code: str, now: datetim
     return long_url
 
 
-async def list_urls(
-    session: AsyncSession, short_codes: Sequence[str] | None = None, limit: int = 50, offset: int = 0
-) -> Sequence[URL]:
-    stmt = select(URL).order_by(col(URL.created_at).desc()).limit(limit).offset(offset)
-    if short_codes:
-        stmt = stmt.where(col(URL.short_code).in_(short_codes))
+async def list_urls(session: AsyncSession, owner_id: str, limit: int = 100, offset: int = 0) -> Sequence[URL]:
+    stmt = (
+        select(URL)
+        .where(col(URL.owner_id) == owner_id)
+        .order_by(col(URL.created_at).desc(), col(URL.id).desc())
+        .limit(limit)
+        .offset(offset)
+    )
     return (await session.execute(stmt)).scalars().all()
+
+
+async def retire_url(session: AsyncSession, short_code: str, owner_id: str) -> bool:
+    """Delete a link for good. False when the owner has no such link.
+
+    The emptied row stays, so a code that is already printed or shared can never be claimed by someone else.
+    """
+    stmt = (
+        update(URL)
+        .where(col(URL.short_code) == short_code, col(URL.owner_id) == owner_id)
+        .values(long_url="", owner_id=None, expires_at=utcnow())
+        .returning(col(URL.id))
+    )
+    retired = (await session.execute(stmt)).scalar_one_or_none()
+    await session.commit()
+    return retired is not None

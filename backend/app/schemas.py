@@ -63,9 +63,8 @@ class URLResponse(BaseModel):
     expires_at: datetime | None
 
 
-class AnalyticsResponse(BaseModel):
+class LinksResponse(BaseModel):
     items: list[URLResponse]
-    total_clicks: int
 
 
 class ErrorResponse(BaseModel):

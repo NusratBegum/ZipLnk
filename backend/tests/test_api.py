@@ -1,18 +1,39 @@
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
+import jwt
 import pytest
+from clerk_backend_api.security import verifytoken
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app import crud, routes
+from app import auth, crud, routes
+from app.config import Settings, get_settings
 from app.database import build_engine, get_session, init_db
 from app.main import app
 from app.models import utcnow
 from app.ratelimit import SlidingWindowLimiter
+
+SITE = "http://localhost:5173"
+SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+PUBLIC_PEM = SIGNING_KEY.public_key().public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+).decode()
+
+
+def as_user(user: str, key: rsa.RSAPrivateKey = SIGNING_KEY, **claims: object) -> dict[str, str]:
+    """Headers carrying a session token shaped like Clerk's, signed with this run's own key."""
+    now = int(time.time())
+    payload = {"sub": user, "azp": SITE, "iat": now, "nbf": now, "exp": now + 60, **claims}
+    token = jwt.encode(payload, key, algorithm="RS256", headers={"cat": "cl_B7d4PD111AAA"})
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture
@@ -30,8 +51,12 @@ async def client(sessionmaker: async_sessionmaker[AsyncSession]) -> AsyncIterato
             yield s
 
     app.dependency_overrides[get_session] = override
-    routes.shorten_limiter.hits.clear()  # each test starts with a fresh rate-limit budget
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, clerk_jwt_key=PUBLIC_PEM, clerk_secret_key="sk_test_placeholder", cors_origins=[SITE]
+    )
+    for limiter in (routes.shorten_limiter, auth.key_limiter):
+        limiter.hits.clear()  # each test starts with a fresh rate-limit budget
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=as_user("user_ana")) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -52,15 +77,13 @@ async def test_shorten_redirect_and_count(client: AsyncClient) -> None:
         assert hop.status_code == 302
         assert hop.headers["location"] == "https://example.com/a?b=1"
 
-    stats = (await client.get("/api/v1/analytics", params={"codes": body["short_code"]})).json()
-    assert stats["items"][0]["click_count"] == 3 and stats["total_clicks"] == 3
+    assert (await client.get("/api/v1/links")).json()["items"][0]["click_count"] == 3
 
 
 async def test_concurrent_clicks_are_not_lost(client: AsyncClient) -> None:
     code = (await client.post("/api/v1/shorten", json={"long_url": "https://example.com"})).json()["short_code"]
     await asyncio.gather(*(client.get(f"/{code}") for _ in range(20)))
-    stats = (await client.get("/api/v1/analytics", params={"codes": code})).json()
-    assert stats["items"][0]["click_count"] == 20
+    assert (await client.get("/api/v1/links")).json()["items"][0]["click_count"] == 20
 
 
 async def test_custom_alias_conflict_returns_409(client: AsyncClient) -> None:
@@ -150,12 +173,128 @@ def test_limiter_window_slides_and_prunes() -> None:
     assert "a" not in lim.hits and "b" in lim.hits
 
 
-async def test_analytics_never_lists_links_it_was_not_asked_about(client: AsyncClient) -> None:
-    mine = (await client.post("/api/v1/shorten", json={"long_url": "https://example.com/mine"})).json()["short_code"]
-    await client.post("/api/v1/shorten", json={"long_url": "https://example.com/someone-else"})
-    assert (await client.get("/api/v1/analytics")).status_code == 422  # no codes, no listing
-    items = (await client.get("/api/v1/analytics", params={"codes": mine})).json()["items"]
-    assert [i["short_code"] for i in items] == [mine]
+async def shorten(client: AsyncClient, user: str, url: str = "https://example.com", **extra: object) -> str:
+    r = await client.post("/api/v1/shorten", json={"long_url": url, **extra}, headers=as_user(user))
+    assert r.status_code == 201
+    return r.json()["short_code"]
+
+
+async def test_creation_limit_counts_per_account(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes.shorten_limiter, "limit", 1)
+    await shorten(client, "user_ana")
+    await shorten(client, "user_bo")  # same network address, own budget
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Authorization": ""},
+        {"Authorization": "Bearer not-a-token"},
+        as_user("user_ana", exp=int(time.time()) - 60),
+        as_user("user_ana", azp="https://evil.example"),
+        as_user("user_ana", key=rsa.generate_private_key(public_exponent=65537, key_size=2048)),
+    ],
+    ids=["missing", "garbage", "expired", "issued to another site", "forged"],
+)
+async def test_links_need_a_valid_sign_in(client: AsyncClient, headers: dict[str, str]) -> None:
+    code = await shorten(client, "user_ana")
+    for method, path in [("POST", "/api/v1/shorten"), ("GET", "/api/v1/links"), ("DELETE", f"/api/v1/links/{code}")]:
+        r = await client.request(method, path, headers=headers, json={"long_url": "https://example.com"})
+        assert (r.status_code, r.headers["www-authenticate"]) == (401, "Bearer"), f"{method} {path}"
+    assert (await client.get(f"/{code}", headers=headers)).status_code == 302  # clicking never needs an account
+
+
+async def test_people_only_see_their_own_links(client: AsyncClient) -> None:
+    first = await shorten(client, "user_ana", "https://example.com/1")
+    second = await shorten(client, "user_ana", "https://example.com/2")
+    await shorten(client, "user_bo", "https://example.com/bo")
+    items = (await client.get("/api/v1/links", headers=as_user("user_ana"))).json()["items"]
+    assert [i["short_code"] for i in items] == [second, first]  # newest first
+    page = (await client.get("/api/v1/links", params={"limit": 1, "offset": 1}, headers=as_user("user_ana"))).json()
+    assert [i["short_code"] for i in page["items"]] == [first]
+
+
+async def test_links_without_an_owner_work_but_are_listed_for_nobody(
+    client: AsyncClient, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    async with sessionmaker() as s:
+        code = (await crud.create_url(s, "https://example.com/old")).short_code
+    assert (await client.get(f"/{code}")).status_code == 302
+    assert (await client.get("/api/v1/links")).json()["items"] == []
+    assert (await client.delete(f"/api/v1/links/{code}")).status_code == 404
+
+
+async def test_deleting_someone_elses_link_looks_like_an_unknown_link(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    theirs = await client.delete(f"/api/v1/links/{code}", headers=as_user("user_bo"))
+    unknown = await client.delete("/api/v1/links/zzzzzz", headers=as_user("user_bo"))
+    assert (theirs.status_code, theirs.json()) == (unknown.status_code, unknown.json()) == (404, {"detail": "Link not found"})
+    assert (await client.get(f"/{code}")).status_code == 302
+
+
+async def test_deleted_code_stops_working_and_is_never_reused(
+    client: AsyncClient, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    await shorten(client, "user_ana", "https://example.com/private", custom_alias="printed")
+    assert (await client.delete("/api/v1/links/printed", headers=as_user("user_ana"))).status_code == 204
+    assert (await client.get("/printed")).status_code == 404
+    assert (await client.get("/api/v1/links", headers=as_user("user_ana"))).json()["items"] == []
+    again = {"long_url": "https://evil.example", "custom_alias": "printed"}
+    assert (await client.post("/api/v1/shorten", json=again, headers=as_user("user_bo"))).status_code == 409
+    async with sessionmaker() as s:  # nothing personal is left behind
+        assert (await s.execute(text("SELECT long_url, owner_id FROM urls"))).one() == ("", None)
+
+
+def clerk_answers(monkeypatch: pytest.MonkeyPatch, answer: httpx.Response | Exception) -> list[httpx.Request]:
+    """Stand in for Clerk's API-key endpoint, at the network layer."""
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        verifytoken.httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)})
+    )
+    return calls
+
+
+API_KEY = {"Authorization": "Bearer ak_test"}
+
+
+async def test_api_key_acts_as_its_user(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    code = await shorten(client, "user_ana")
+    calls = clerk_answers(monkeypatch, httpx.Response(200, json={"id": "ak_1", "subject": "user_ana"}))
+    items = (await client.get("/api/v1/links", headers=API_KEY)).json()["items"]
+    assert [i["short_code"] for i in items] == [code]
+    assert calls[0].url.path == "/api_keys/verify"
+
+
+async def test_unusable_api_keys_are_refused(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clerk_answers(monkeypatch, httpx.Response(404, json={}))  # revoked or made up
+    assert (await client.get("/api/v1/links", headers=API_KEY)).status_code == 401
+    clerk_answers(monkeypatch, httpx.Response(200, json={"id": "ak_1", "subject": "org_team"}))  # not a person's
+    assert (await client.get("/api/v1/links", headers=API_KEY)).status_code == 401
+
+
+async def test_clerk_outage_is_not_reported_as_signed_out(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clerk_answers(monkeypatch, httpx.ConnectError("down"))
+    assert (await client.get("/api/v1/links", headers=API_KEY)).status_code == 503
+
+
+async def test_server_without_clerk_keys_lets_nobody_in(client: AsyncClient) -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, clerk_secret_key=None, clerk_jwt_key=None)
+    assert (await client.get("/api/v1/links")).status_code == 503
+
+
+async def test_guessing_api_keys_is_throttled(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(auth.key_limiter, "limit", 1)
+    calls = clerk_answers(monkeypatch, httpx.Response(404, json={}))
+    codes = [(await client.get("/api/v1/links", headers=API_KEY)).status_code for _ in range(2)]
+    assert codes == [401, 429] and len(calls) == 1  # the second guess never costs a Clerk check
 
 
 @pytest.mark.parametrize("url", ["postgresql://u:p@db.example:6543/postgres?sslmode=require", "postgres://u:p@db.example/postgres"])
