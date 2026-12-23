@@ -16,14 +16,14 @@ Everyday people who need a short link to share right now (chat, social, email). 
 ZipLnk turns a long URL into a short `/{code}` link that 302-redirects and counts every click. Success: paste, shorten, copy in under five seconds; return later and see click counts.
 
 ## Positioning
-No signup, no clutter: one input, an optional custom alias, and a personal history kept in this browser. (Also a portfolio project for its author.)
+No clutter: one input, an optional custom alias, and a private list of your links on every device after a quick sign-in. (Also a portfolio project for its author.)
 
 ## Capabilities and Constraints
 - Shorten http(s) URLs (max 2048 chars) to a random 6-char Base62 code, or a custom alias (3–32 chars, `A–Z a–z 0–9 _ -`).
 - Alias conflicts return 409 and must be explained plainly.
 - Optional expiry in days (API supports it; UI may omit).
-- History = links created in this browser only (codes in localStorage); click counts fetched from `GET /api/v1/analytics?codes=...`.
-- No accounts yet (Supabase Auth is a future option, undecided).
+- Sign-in (Clerk: Google or an email code) is required to create, list or delete links. Opening a short link never needs an account.
+- Deleting a link stops it for everyone, and its code is never reused.
 
 ## Brand Commitments
 Name: **ZipLnk**. "Link colours" (approved Dec 2026): the browser's own link blue, visited purple and a yellow short link, on large flat rounded panels; Archivo with its width axis for UI and headings, JetBrains Mono for URLs and code. Details in `DESIGN.md`. Dark and light mode required.

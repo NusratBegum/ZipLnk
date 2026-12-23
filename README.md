@@ -3,7 +3,7 @@
 [![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0000ee)](https://ziplnk-eight.vercel.app)
 [![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-551a8b)](https://ziplnk-b8ba9033.fastapicloud.dev/docs)
 
-**Short links that report back.** Paste a URL, get a 6-character link, and watch every click land as it happens. No account, no tracking pixels: a 302 and a counter.
+**Short links that report back.** Paste a URL, get a 6-character link, and watch every click land as it happens. Free with a quick sign-in, no tracking pixels: a 302 and a counter.
 
 **[Try it live →](https://ziplnk-eight.vercel.app/app)** · [Landing page](https://ziplnk-eight.vercel.app) · [API reference](https://ziplnk-eight.vercel.app/reference) · [Figma](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan)
 
@@ -18,10 +18,10 @@
 - **Watch clicks arrive live:** the dashboard refreshes counts every 5 seconds while the tab is open.
 - **Share anywhere:** copy in one tap, or download a print-ready QR code.
 - **Set an expiry** (1, 7 or 30 days); expired links stop redirecting.
-- **No sign-up:** your list lives in your browser, and the API only answers for codes you already hold.
+- **Your links, on every device:** sign in with Google or an email code. Only you can see or delete your links; anyone can open them.
 - **Script it:** the app is a client of the same public JSON API.
 
-<p align="center"><img alt="Demo: a URL is typed and shortened, the link is copied, two clicks arrive live, and the link's QR sheet opens" src="docs/demo.gif" width="720"></p>
+<p align="center"><img alt="Demo: a URL is typed and shortened, the link is copied, two clicks arrive live, and the link's details open with its QR code" src="docs/demo.gif" width="720"></p>
 
 Built mobile-first: every page is checked at phone size in CI, with 44px touch targets.
 
@@ -32,10 +32,12 @@ Built mobile-first: every page is checked at phone size in CI, with 44px touch t
 ```mermaid
 flowchart LR
   U([Browser]) -- "pages: /, /app, /reference" --> V["Vercel<br/>React 19 + Vite static build"]
-  U -- "POST /api/v1/shorten<br/>GET /api/v1/analytics" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
+  U -- "sign in" --> C["Clerk<br/>accounts and sessions"]
+  U -- "create, list, delete links<br/>with a session token" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
   U -- "GET /code" --> A
   A -- "302 Location" --> U
   A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls table, RLS on")]
+  A -. "public keys to check tokens" .-> C
   G["GitHub Actions"] -. "CI on every push" .-> A
   V -. "daily schedule: keepalive ping" .-> A
 ```
@@ -44,6 +46,7 @@ flowchart LR
 |---|---|
 | Frontend | React 19, TypeScript (strict), Vite, Tailwind CSS v4, shadcn/ui on Radix, Motion |
 | Backend | FastAPI, SQLModel (async SQLAlchemy), Pydantic v2, uv |
+| Accounts | Clerk (Google or email code) |
 | Data | Supabase Postgres (SQLite locally and in tests) |
 | Quality | PyTest, Vitest, Playwright, GitHub Actions |
 | Hosting | Vercel (site), FastAPI Cloud (API), Supabase (database) |
@@ -56,11 +59,13 @@ flowchart LR
 
 **Collisions are the database's job.** Codes are 6 random Base62 characters from `secrets` (62⁶ ≈ 56.8 billion). A unique index decides; on a collision the insert fails atomically and the API retries with a new code (5 attempts, then `503`). A taken custom alias is a clean `409`, never a silent overwrite.
 
-**Privacy without accounts.** There is no "list everything" endpoint: analytics requires the codes you ask about, and your list of codes lives in your browser's storage.
+**Sign-in guards your links, not your visitors.** Creating, listing and deleting need a Clerk session token, which the API verifies itself against Clerk's public keys and accepts only from the site's own address. The redirect never touches Clerk, so short links stay fast and keep working if sign-in is down. Someone else's link and a missing link give the same `404`, so nobody can probe for codes.
+
+**Deleted codes are never reused.** Deleting a link erases its destination and owner but keeps the code reserved. A printed QR code can stop working; it can never start pointing at a stranger's page.
 
 **Least privilege in production.** The API connects as `ziplnk_api`, a login that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
 
-**Abuse limits.** Creates are rate-limited per client (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
+**Abuse limits.** Creates are rate-limited per account (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
 
 **Incident: the API hung on its first quiet week.** Supabase's free tier paused the database after a week without traffic, and the API hung for two minutes per request (HTTP 524). Two fixes followed:
 - **Fail fast:** database connections now time out after 10 seconds, so a request gets an error instead of hanging.
@@ -79,15 +84,17 @@ flowchart LR
 
 | Suite | Tool | Covers | Count |
 |---|---|---|---|
-| API and data layer | PyTest | shorten, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, privacy, hosted-Postgres URL handling | 25 |
-| Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 7 |
-| End to end | Playwright, real Chromium | API contract, CORS and privacy rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, QR download, remove and undo, no console errors, no sideways scroll, touch-target sizes, rate limiting | 40 |
+| API and data layer | PyTest | sign-in checks, ownership, deleting, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 39 |
+| Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 6 |
+| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, deleting with a confirmation, no console errors, no sideways scroll, touch-target sizes, rate limiting | 52 |
 
-CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data.
+CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data. Clerk is replaced by a stand-in that signs tokens with a key made for each run; the API verifies them for real.
 
 ## Run it locally
 
-Needs Python 3.13+ with [uv](https://docs.astral.sh/uv/), and Node 22+.
+Needs Python 3.13+ with [uv](https://docs.astral.sh/uv/), Node 22+, and a free [Clerk](https://clerk.com) app for sign-in. The tests need no Clerk account.
+
+Copy each `.env.example` to `.env` and fill in the two Clerk keys: the secret key in `backend/.env`, the publishable key in `frontend/.env`.
 
 ```bash
 cd backend && uv sync && uv run fastapi dev
@@ -97,7 +104,7 @@ cd backend && uv sync && uv run fastapi dev
 cd frontend && npm install && npm run dev
 ```
 
-Open http://localhost:5173 (landing), `/app` (the app), `/reference` (API reference). Interactive API docs are at http://localhost:8000/docs. Configuration lives in `backend/.env.example`.
+Open http://localhost:5173 (landing), `/app` (the app), `/reference` (API reference). Interactive API docs are at http://localhost:8000/docs. If you ran an earlier version, delete `backend/ziplnk.db` first: links now have an owner.
 
 ```bash
 cd backend && uv run pytest
@@ -113,29 +120,33 @@ cd frontend && npm run e2e
 
 ## API
 
+Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session token from the site, or a personal API key (`ak_…`) if the Clerk app has API keys switched on. Without one: `401`.
+
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` with the link. `409` alias taken, `422` invalid input, `429` over the per-client limit (`Retry-After` header). |
-| `GET` | `/api/v1/analytics?codes=a&codes=b` | Click counts for the given codes (required, up to 100), newest first. Never lists links it wasn't asked about. |
+| `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` with the link. `409` alias taken, `422` invalid input, `429` over the per-account limit (`Retry-After` header). |
+| `GET` | `/api/v1/links?limit=100&offset=0` | Your links with their click counts, newest first. |
+| `DELETE` | `/api/v1/links/{short_code}` | `204`. The link stops working for everyone and its code is never reused. `404` if it isn't yours or doesn't exist. |
 | `GET` | `/{short_code}` | `302` to the long URL and counts the click. Unknown or expired: browsers go to the site's not-found page, API clients get a JSON `404`. |
 | `GET` | `/health` | Liveness check. |
 
 ## Deploy
 
-- **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` is baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
-- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), and `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login.
-- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/).
+- **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` and `VITE_CLERK_PUBLISHABLE_KEY` are baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
+- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login, and `CLERK_SECRET_KEY` (secret).
+- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/). Later changes: [`supabase/migrations/`](supabase/migrations/).
 
 ## Project layout
 
 ```
 backend/app/
   routes.py      HTTP only: status codes, error mapping, rate-limit dependency
-  crud.py        Every query: create (collision retry), resolve-and-count, list
+  auth.py        Who is calling: Clerk session token or API key to a user id
+  crud.py        Every query: create (collision retry), resolve-and-count, list, delete
   schemas.py     Request/response models and input validation
-  models.py      The urls table (unique index on short_code)
+  models.py      The urls table (unique short_code, owner)
   database.py    Async engine (SQLite or hosted Postgres), sessions
-  ratelimit.py   Per-client sliding-window limiter
+  ratelimit.py   Per-account sliding-window limiter
   config.py      Settings from the environment
   main.py        App factory: CORS, error handlers, lifespan, routers
 frontend/src/
@@ -151,7 +162,7 @@ Design tokens, type and motion rules: [`DESIGN.md`](DESIGN.md). Product context:
 
 One FastAPI process won't do that, but nothing in the design blocks it:
 
-1. **Cache the redirect.** Put Redis or an edge key-value store in front of `short_code → long_url`. Links never change, so the database leaves the read path.
+1. **Cache the redirect.** Put Redis or an edge key-value store in front of `short_code → long_url`. A destination never changes, so entries only need clearing when a link is deleted or expires, and the database leaves the read path.
 2. **Stop writing per click.** Queue click events and increment counts in batches every few seconds; today every click is a database write.
 3. **Scale out.** The API is stateless, so it can run many instances behind a load balancer, with read replicas and the connection pooler for the database.
 4. **Share the rate limit.** Counters live in each process today; move them to Redis so the limit holds across instances.
@@ -159,11 +170,11 @@ One FastAPI process won't do that, but nothing in the design blocks it:
 ## Roadmap
 
 - **Per-link analytics:** clicks over time, referrers, devices and countries.
-- **Optional sign-in** (Supabase Auth) to sync links across devices.
+- **Managing links:** change a destination or expiry, pause a link.
 - **A short custom domain.** Today's links are longer than they should be.
 - **Redis** for the rate limiter and a redirect cache.
 - **Alembic migrations.**
-- **Privacy and Terms pages.**
+- **Trust:** Privacy and Terms pages, a way to report a link, deleting an account with its links.
 
 ---
 
