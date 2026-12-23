@@ -21,25 +21,13 @@ const test = base.extend<{ consoleErrors: string[] }>({
   ],
 })
 
-// Scroll like a reader: instant steps (the site uses smooth scrolling) with a pause so reveals fire.
-async function scrollThrough(page: Page) {
-  await page.evaluate(async () => {
-    for (let y = 0; y <= document.documentElement.scrollHeight; y += 300) {
-      window.scrollTo({ top: y, behavior: 'instant' })
-      await new Promise((r) => setTimeout(r, 120))
-    }
-  })
-  await page.waitForTimeout(700) // let the last springs settle
-}
-
-// toBeVisible() treats opacity:0 as visible, so check scroll reveals explicitly.
-async function expectNothingLeftHidden(page: Page) {
-  const hidden = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]')]
-      .filter((e) => !e.closest('[inert]') && Number(getComputedStyle(e).opacity) < 0.99)
+// Everything is readable without scrolling first: sections once stayed blank until they were scrolled to.
+async function expectNothingHidden(page: Page) {
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('main :is(h1, h2, p, li, pre, table, figure)')]
+      .filter((e) => e.offsetParent && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
       .map((e) => (e.textContent ?? '').trim().slice(0, 40)),
-  )
-  expect(hidden, 'content still invisible after scrolling').toEqual([])
+  ), 'content invisible before scrolling').toEqual([])
 }
 
 async function expectNoHorizontalScroll(page: Page) {
@@ -60,31 +48,41 @@ async function expectTouchTargets(page: Page) {
 
 // ---------------- landing ----------------
 
-test('home: hero, live demo, sections reveal, layout holds', async ({ page }) => {
+test('home: hero demo plays once, nothing hidden, layout holds', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveTitle(/ZipLnk/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Short links\s*that report back\./)
-  await expect(page.getByRole('link', { name: /Shorten a link/ }).first()).toHaveAttribute('href', '/app')
-  // The scripted demo types into its bar: its text must change over time (the .invisible layer only reserves space)…
-  const demo = page.locator('[inert] > :not(.invisible) .truncate').first()
+  await expectNothingHidden(page)
+  // The demo types a URL into the empty hero field and ends on three clicks…
+  const hero = page.locator('main section').first()
+  const demo = page.locator('[data-demo]')
   const first = await demo.textContent()
   const productTop = () => page.locator('#product').evaluate((e) => e.getBoundingClientRect().top + scrollY)
   const top = await productTop()
   await expect.poll(() => demo.textContent(), { timeout: 4000 }).not.toBe(first)
-  // …without ever moving the page below it (that shift made menu jumps land under the header).
-  for (let i = 0; i < 6; i++, await page.waitForTimeout(700)) expect(await productTop()).toBe(top)
-  // The demo's layers stay inside their card (a content-sized grid column once pushed them ~8px past it).
-  const spill = await page.locator('[inert]').first().evaluate((el) => {
-    const card = el.parentElement!.getBoundingClientRect()
-    return Math.max(...[...el.querySelectorAll('*')].map((e) => e.getBoundingClientRect().right)) - card.right
-  })
-  expect(spill).toBeLessThanOrEqual(0)
-  await scrollThrough(page)
-  await expectNothingLeftHidden(page)
+  await expect(hero).toContainText('3 clicks', { timeout: 6000 })
+  // …without ever moving the page below it, and steps aside as soon as the field is used.
+  expect(await productTop()).toBe(top)
+  await hero.getByLabel('Long URL').focus()
+  await expect(demo).toBeHidden()
+  // The bar stays inside its panel (a content-sized grid column once pushed it past the edge on phones).
+  const spill = await hero.evaluate((el) => el.querySelector('form')!.getBoundingClientRect().right - el.getBoundingClientRect().right)
+  expect(spill).toBeLessThan(0)
   for (const id of ['product', 'how', 'api']) await expect(page.locator(`#${id} h2`)).toBeVisible()
   await expect(page.getByRole('figure')).toContainText('302 Found')
   await expectNoHorizontalScroll(page)
   await expectTouchTargets(page)
+})
+
+test('home: hero is a real form, and reduced motion shows the finished demo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const hero = page.locator('main section').first()
+  await expect(hero).toContainText('3 clicks', { timeout: 1000 })
+  await hero.getByLabel('Long URL').fill('https://example.com/from-hero')
+  await hero.getByRole('button', { name: 'Shorten' }).click()
+  await expect(page).toHaveURL(/\/app\?url=/)
+  await expect(page.getByLabel('Long URL')).toHaveValue('https://example.com/from-hero')
 })
 
 test('home: navigation reaches each section (mobile menu opens, closes on Esc)', async ({ page }) => {
@@ -128,7 +126,7 @@ test('theme toggle switches and persists across reloads', async ({ page }) => {
   await page.reload()
   await expect(html).toHaveClass(/dark/)
   // The page colour is painted on <html> (and the page wrapper), not <body>.
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(9, 9, 11)')
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(11, 9, 41)')
 })
 
 // ---------------- app ----------------
@@ -152,7 +150,7 @@ test('app: shorten through the UI, copy, and watch a real click arrive live', as
   await expect(input).toHaveValue('')
   const row = page.locator('main li').filter({ hasText: `/${link.short_code}` })
   await expect(row).toBeVisible()
-  await expect(row).toContainText('0 clicks')
+  await expect(row).toContainText('No clicks yet')
 
   await row.getByRole('button', { name: /^Copy / }).click()
   await expect(row.getByText('Copied!')).toBeVisible()
@@ -189,7 +187,7 @@ test('app: alias conflict and invalid URL show inline, accessible errors', async
   await aliasInput.fill('')
   await page.getByLabel('Long URL').press('Enter')
   await expect(page.getByLabel('Long URL')).toHaveAttribute('aria-invalid', 'true')
-  await expect(page.locator('form p.text-accent')).toBeVisible()
+  await expect(page.locator('form p.text-error')).toBeVisible()
 })
 
 test('app: expiry option, details sheet with QR download, remove and undo', async ({ page }, info) => {
@@ -230,8 +228,7 @@ test('app: expiry option, details sheet with QR download, remove and undo', asyn
 
 test('app: landing CTA hands its URL to the app, "/" focuses the bar', async ({ page }) => {
   await page.goto('/')
-  await scrollThrough(page)
-  const cta = page.locator('form[action="/app"]')
+  const cta = page.locator('form[action="/app"]').last()
   await cta.getByLabel('Long URL').fill('https://example.com/from-landing')
   await cta.getByRole('button', { name: /Shorten/ }).click()
   await expect(page).toHaveURL(/\/app\?url=/)
@@ -248,8 +245,7 @@ test('app: landing CTA hands its URL to the app, "/" focuses the bar', async ({ 
 test('reference: endpoints, rules and errors are documented', async ({ page }) => {
   await page.goto('/reference')
   await expect(page.getByRole('heading', { level: 1, name: 'API reference' })).toBeVisible()
-  await scrollThrough(page)
-  await expectNothingLeftHidden(page)
+  await expectNothingHidden(page)
   for (const name of ['/api/v1/shorten', '/api/v1/analytics', '/{short_code}', 'Errors']) {
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(name.replace(/[{}/]/g, '\\$&')) })).toBeVisible()
   }

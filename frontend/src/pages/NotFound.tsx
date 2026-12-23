@@ -1,33 +1,36 @@
-import { ArrowIcon } from '../components/icons'
-import { Navbar } from '../components/site'
+import { Route } from '../components/link-kit'
+import { Navbar, PAGE } from '../components/site'
 import { Button } from '../components/ui/button'
 
 // Shown for unknown site paths, and for unknown/expired short links opened in a browser
-// (the API redirects those here as /not-found?code=…).
+// (the API redirects those here as /not-found?code=…). The Z sets off and never arrives.
 export default function NotFound() {
   const code = new URLSearchParams(window.location.search).get('code')
   const tag = code ? `/${code}` : window.location.pathname
   return (
     <div className="flex min-h-dvh flex-col bg-bg font-sans text-ink">
-      <Navbar />
-      <main className="flex flex-1 items-center px-4">
-        <div className="mx-auto w-full max-w-[560px] space-y-5 py-24">
-          <p className="flex items-center gap-2 font-mono text-[11px] text-faint">
-            <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-            404 · <span className="truncate">{tag}</span>
-          </p>
-          <h1 className="text-[28px] leading-[1.1] font-bold tracking-[-0.04em] sm:text-4xl">
-            This link doesn’t
-            <br />
-            go anywhere.
+      <div className={PAGE}>
+        <div className="px-3 pt-1 sm:px-12 sm:pt-3 lg:px-14"><Navbar /></div>
+        <main className="px-3 pt-10 pb-16 sm:px-12 sm:pt-14 lg:px-14">
+          <h1 className="display">
+            <span className="block text-[min(14.4vw,112px)] leading-[0.94] font-stretch-62% tracking-[-0.015em] [word-spacing:0.08em]">This link doesn’t </span>
+            <span className="block text-[min(10.6vw,92px)] leading-[0.98] font-stretch-125% tracking-[-0.03em]">go anywhere.</span>
           </h1>
-          <p className="max-w-[460px] leading-relaxed text-muted">The short code doesn’t exist, or it expired. Check the link with whoever shared it.</p>
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Button asChild size="lg"><a href="/app">Shorten a link <ArrowIcon size={16} /></a></Button>
-            <Button asChild size="lg" variant="ghost"><a href="/">Go home</a></Button>
+          <div className="relative mt-10 h-64 max-w-[760px] [--h:64px] sm:mt-12 sm:h-80 sm:[--h:84px]">
+            <Route className="text-line" reach={0.62} />
+            <p className="relative flex h-(--h) items-center rounded-full bg-on-mark px-5.5 dark:bg-surface font-mono text-[17px] font-bold text-white sm:px-8 sm:text-[22px]">
+              <span className="truncate">404 · {tag}</span>
+            </p>
+            <div className="absolute bottom-0 left-0 max-w-[430px] max-sm:static max-sm:mt-34">
+              <p className="text-lg leading-normal sm:text-xl">The short code doesn’t exist, or it expired. Check the link with whoever shared it.</p>
+            </div>
           </div>
-        </div>
-      </main>
+          <div className="mt-8 flex flex-wrap gap-2.5">
+            <Button asChild size="lg"><a href="/app">Shorten a link</a></Button>
+            <Button asChild size="lg" variant="outline"><a href="/">Go home</a></Button>
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

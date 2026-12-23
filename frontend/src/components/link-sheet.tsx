@@ -73,50 +73,50 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announ
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && dialog.current?.close()} // tap on the backdrop closes
-      className="m-auto w-[calc(100%-2rem)] max-w-[400px] translate-y-3 rounded-md border border-line bg-bg p-0 text-ink opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-out-expo backdrop:bg-black/50 open:translate-y-0 open:opacity-100 motion-reduce:transition-none max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none starting:open:translate-y-3 starting:open:opacity-0"
+      className="m-auto w-[calc(100%-2rem)] max-w-[460px] translate-y-3 rounded-[32px] bg-surface p-0 text-ink opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-out-expo backdrop:bg-[#05031a]/70 open:translate-y-0 open:opacity-100 motion-reduce:transition-none max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none starting:open:translate-y-3 starting:open:opacity-0"
     >
       {shown && (
-        <div className="space-y-5 p-5">
+        <div className="space-y-6 p-5 sm:p-8">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 id={titleId} className="font-mono text-[15px] font-semibold tracking-tight">/{shown.short_code}</h2>
-              <p className="mt-1 text-[13px] break-all text-muted">{shown.long_url}</p>
+              <h2 id={titleId} className={`font-mono text-2xl font-bold [overflow-wrap:anywhere] ${shown.click_count ? 'text-visited' : 'text-link'}`}>/{shown.short_code}</h2>
+              <p className="mt-1 max-h-32 overflow-y-auto break-all text-muted">{shown.long_url}</p>
             </div>
             <button type="button" onClick={() => dialog.current?.close()} aria-label="Close"
-              className="-mt-1.5 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-field hover:text-ink sm:size-8">
-              <XIcon size={16} />
+              className="-mt-1.5 -mr-1.5 flex size-11 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-bg">
+              <XIcon size={22} />
             </button>
           </div>
 
-          <div className="mx-auto w-[200px] overflow-hidden rounded-md border border-line">
+          <div className="mx-auto w-[216px] overflow-hidden rounded-[20px] bg-white p-1">
             <QrCode text={shown.short_url} svgRef={qr} />
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-md bg-field py-1 pr-1 pl-3 font-mono text-[12px]">
-            <span className="flex min-w-0 overflow-hidden"><ShortUrl link={shown} /></span>
-            <CopyButton text={shown.short_url} copied={copied} onCopy={onCopy} />
+          <div className="flex items-center justify-between gap-2 rounded-full bg-mark py-1.5 pr-1.5 pl-5 text-on-mark [--focus:var(--color-on-mark)]">
+            <span className="flex min-w-0 overflow-hidden font-mono font-bold"><ShortUrl link={shown} /></span>
+            <CopyButton text={shown.short_url} copied={copied} onCopy={onCopy} className="border-on-mark bg-on-mark text-mark hover:bg-flood-visited hover:text-white" />
           </div>
 
-          <dl className="grid grid-cols-3 gap-3 text-[12px]">
+          <dl className="grid grid-cols-3 gap-3">
             {[
               ['Clicks', plural(shown.click_count, 'click')],
               ['Created', new Date(shown.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })],
               ['Expiry', expiryLabel(shown.expires_at, now)],
             ].map(([term, value]) => (
               <div key={term}>
-                <dt className="font-mono text-[11px] text-faint">{term}</dt>
-                <dd className={`mt-0.5 ${term === 'Expiry' && expired ? 'text-accent' : ''}`}>{value}</dd>
+                <dt className="text-[15px] text-muted">{term}</dt>
+                <dd className={`font-semibold ${term === 'Expiry' && expired ? 'text-error' : ''}`}>{value}</dd>
               </div>
             ))}
           </dl>
 
           <div className="grid grid-cols-2 gap-2">
-            <Button asChild variant="outline" className="h-11 sm:h-9">
-              <a href={shown.short_url} target="_blank" rel="noreferrer">Open link <ExternalIcon size={14} /></a>
+            <Button asChild variant="outline" className="px-3">
+              <a href={shown.short_url} target="_blank" rel="noreferrer">Open link <ExternalIcon size={18} /></a>
             </Button>
             <Button
               variant="outline"
-              className="h-11 sm:h-9"
+              className="px-3"
               onClick={() => {
                 if (!qr.current) return
                 downloadPng(qr.current, shown.short_code).then(
@@ -125,13 +125,13 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onRemove, announ
                 )
               }}
             >
-              Download QR <DownloadIcon size={14} />
+              Download QR <DownloadIcon size={18} />
             </Button>
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-            <p className="text-[12px] leading-relaxed text-faint">Removing only clears it from this browser. The link keeps working.</p>
-            <Button variant="ghost" className="h-11 shrink-0 text-muted sm:h-9" onClick={() => onRemove(shown.short_code)}>
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-5">
+            <p className="text-[15px] leading-snug text-muted">Removing only clears it from this browser. The link keeps working.</p>
+            <Button variant="ghost" className="hover:bg-bg" onClick={() => onRemove(shown.short_code)}>
               Remove
             </Button>
           </div>

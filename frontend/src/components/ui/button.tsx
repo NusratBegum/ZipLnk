@@ -3,23 +3,22 @@ import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '../../lib/utils'
 
-// shadcn/ui Button, re-pointed at ZipLnk tokens. shadcn's `accent` means a hover fill;
-// ours is safety orange (focus/errors only), so hovers use `field` instead. No shadows.
+// shadcn/ui Button on ZipLnk tokens: pills, never under 44px. `mark` is for dark panels, `white` for the blue one.
 export const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 font-bold transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.97] disabled:cursor-progress disabled:opacity-60 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-ink text-bg hover:bg-muted',
-        secondary: 'bg-field text-ink hover:bg-line-strong',
-        outline: 'border border-line-strong text-ink hover:bg-field',
-        ghost: 'text-ink hover:bg-field',
-        link: 'h-auto px-0 text-ink underline-offset-4 hover:underline',
+        default: 'bg-link text-surface hover:bg-visited',
+        mark: 'bg-mark text-on-mark hover:bg-white',
+        white: 'bg-white text-flood hover:bg-mark',
+        night: 'bg-on-mark text-white hover:bg-flood-visited',
+        outline: 'border-[1.5px] border-line text-ink hover:border-ink',
+        ghost: 'text-ink hover:bg-line',
       },
       size: {
-        sm: 'h-8 px-3 text-[13px]',
-        default: 'h-9 px-4 text-sm',
-        lg: 'h-11 px-5 text-[15px] font-semibold',
+        default: '',
+        lg: 'h-13 px-7 text-lg',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

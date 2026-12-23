@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ALIAS_RE, API_URL, MAX_HISTORY, apiAnalytics, apiShorten, readCodes, writeCodes, type ShortLink } from '../lib/api'
+import { ALIAS_RE, MAX_HISTORY, apiAnalytics, apiShorten, readCodes, writeCodes, type ShortLink } from '../lib/api'
 import { displayUrl, looksLikeUrl, normalizeUrl } from '../lib/format'
-import { useTheme } from '../lib/theme'
-import { AlertIcon, ArrowIcon, LinkIcon, MoonIcon, SunIcon } from '../components/icons'
-import { CopyButton, Kbd, LinkRow, Logo, NodeRail, ShortUrl, SPRING, Telemetry, useClipboard } from '../components/link-kit'
+import { cn } from '../lib/utils'
+import { AlertIcon } from '../components/icons'
+import { CopyButton, LIST, LinkRow, Logo, PILL, PILL_INPUT, Route, ShortUrl, SPRING, useClipboard } from '../components/link-kit'
 import { LinkSheet } from '../components/link-sheet'
+import { ThemeToggle } from '../components/site'
 import { Button } from '../components/ui/button'
 
 type Field = 'url' | 'alias'
 type FieldError = { field: Field; message: string }
 type LoadStatus = 'idle' | 'loading' | 'ok' | 'error'
 const POLL_MS = 5000
-// [days, visible label, spoken label]: compact labels keep the row on one line at 320px.
-const EXPIRY: Array<[number | null, string, string]> = [[null, 'never', 'Never expires'], [1, '1d', '1 day'], [7, '7d', '7 days'], [30, '30d', '30 days']]
+const EXPIRY: Array<[number | null, string]> = [[null, 'Never'], [1, '1 day'], [7, '7 days'], [30, '30 days']]
 const UNDO_MS = 6000
 
 /** Keeps click counts live: polls while the tab is visible, refreshes immediately on return. */
@@ -58,22 +58,13 @@ function useAnalytics(codes: string[]): { links: ShortLink[]; status: LoadStatus
 
 // ---------- sections ----------
 
-function Header({ dark, onToggleTheme }: { dark: boolean; onToggleTheme: () => void }) {
+function Header() {
   return (
-    <header className="border-b border-line">
-      <div className="mx-auto flex h-12 max-w-[640px] items-center justify-between px-4">
-        <Logo />
-        <div className="flex items-center gap-3">
-          <span className="hidden font-mono text-[11px] text-faint sm:inline">{displayUrl(API_URL)}</span>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="-mr-2 flex size-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-field hover:text-ink sm:size-8"
-          >
-            {dark ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-          </button>
-        </div>
+    <header className="flex items-center justify-between">
+      <Logo />
+      <div className="flex items-center gap-2">
+        <a href="/reference" className="hidden h-11 items-center rounded-full px-4 font-medium underline-offset-4 hover:underline sm:flex">API reference</a>
+        <ThemeToggle />
       </div>
     </header>
   )
@@ -92,7 +83,6 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   const aliasRef = useRef<HTMLInputElement>(null)
   const ids = useId()
   const messageId = `${ids}-message`
-  const host = displayUrl(API_URL)
 
   // "/" focuses the bar from anywhere, like a command palette.
   useEffect(() => {
@@ -108,6 +98,7 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
 
   function fail(field: Field, message: string) {
     if (field === 'alias') setOptionsOpen(true)
+    setResult(null) // the arrow only ever points at the link that was just made
     setError({ field, message })
     ;(field === 'alias' ? aliasRef : urlRef).current?.focus()
   }
@@ -137,136 +128,119 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
     }
   }
 
-  return (
-    <form onSubmit={submit} noValidate className="relative">
-      {/* z-10 + solid bg: the result tray slides out from underneath this bar */}
-      <div
-        className={`relative z-10 rounded-md border bg-bg transition-[border-color,box-shadow] duration-200 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${error ? 'border-accent ring-1 ring-accent' : 'border-line-strong'}`}
-      >
-        <div className="relative flex h-12 items-center gap-1 pr-1.5">
-          <LinkIcon size={14} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-faint" />
-          <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
-          <input
-            ref={urlRef}
-            id={`${ids}-url`}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://"
-            value={url}
-            onChange={(e) => {
-              setUrl(e.target.value)
-              if (error?.field === 'url') setError(null)
-            }}
-            aria-invalid={error?.field === 'url'}
-            aria-describedby={error ? messageId : undefined}
-            className="h-full min-w-0 flex-1 bg-transparent pl-9 font-mono text-[13px] text-ink outline-none placeholder:text-faint focus-visible:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => setOptionsOpen((o) => !o)}
-            aria-expanded={optionsOpen}
-            aria-controls={`${ids}-options`}
-            aria-label="Link options"
-            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[11px] transition-colors sm:h-8 ${optionsOpen ? 'bg-field text-ink' : 'text-faint hover:bg-field hover:text-ink'}`}
-          >
-            options
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md bg-neutral-100 px-4 py-2 text-xs font-semibold text-black ring-1 ring-black/5 transition-all duration-200 hover:bg-neutral-200 active:scale-[0.97] disabled:cursor-progress disabled:opacity-60 sm:h-8 dark:ring-0 dark:hover:bg-white"
-          >
-            <span className="hidden sm:inline">{busy ? 'Shortening' : 'Shorten'}</span>
-            <span className="sr-only sm:hidden">Shorten</span>
-            <ArrowIcon size={13} className={busy ? 'motion-safe:animate-pulse' : ''} />
-          </button>
-        </div>
+  const message = error && (
+    <p id={messageId} className="mt-3 flex items-start gap-2 px-5.5 font-medium text-error sm:px-7">
+      <AlertIcon size={18} className="mt-0.75 shrink-0" />
+      {error.message}
+    </p>
+  )
 
-        {/* grid-rows 0fr→1fr animates to the panel's natural height without measuring it */}
-        <div
-          id={`${ids}-options`}
-          inert={!optionsOpen}
-          className={`grid transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none ${optionsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+  return (
+    <form onSubmit={submit} noValidate className="relative [--h:64px] sm:[--h:72px]">
+      {result && <Route key={`route-${result.short_code}`} className="text-line" />}
+      <div className={cn(PILL, 'border-2 bg-surface max-sm:mb-13', error?.field === 'url' ? 'border-error' : 'border-ink')}>
+        <label htmlFor={`${ids}-url`} className="sr-only">Long URL</label>
+        <input
+          ref={urlRef}
+          id={`${ids}-url`}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Paste a long URL"
+          aria-keyshortcuts="/"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value)
+            if (error?.field === 'url') setError(null)
+          }}
+          aria-invalid={error?.field === 'url'}
+          aria-describedby={error?.field === 'url' ? messageId : undefined}
+          className={cn(PILL_INPUT, 'text-lg placeholder:text-muted sm:text-xl')}
+        />
+        {/* On phones it drops below the bar, where the diagonal leaves room, so the URL gets the full width. */}
+        <button
+          type="button"
+          onClick={() => setOptionsOpen((o) => !o)}
+          aria-expanded={optionsOpen}
+          aria-controls={`${ids}-options`}
+          aria-label="Link options"
+          className="h-11 rounded-full px-4 text-lg font-semibold underline-offset-4 hover:underline aria-expanded:underline max-sm:absolute max-sm:top-full max-sm:left-1.5 max-sm:mt-1.5 sm:mr-1"
         >
-          <div className="overflow-hidden">
-            <div className="flex h-12 items-center border-t border-line px-3.5 font-mono text-[12px] sm:h-10">
-              <span className="text-faint" aria-hidden="true"><span className="hidden sm:inline">{host}</span>/</span>
-              <label htmlFor={`${ids}-alias`} className="sr-only">Custom alias (3–32 letters, numbers, - or _)</label>
-              <input
-                ref={aliasRef}
-                id={`${ids}-alias`}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={32}
-                placeholder="alias"
-                value={alias}
-                onChange={(e) => {
-                  setAlias(e.target.value)
-                  if (error?.field === 'alias') setError(null)
-                }}
-                aria-invalid={error?.field === 'alias'}
-                aria-describedby={error ? messageId : undefined}
-                className="min-w-0 flex-1 self-stretch bg-transparent text-ink outline-none placeholder:text-faint focus-visible:outline-none"
-              />
-              <span className="hidden text-[10px] text-faint sm:inline">[a-z0-9_-]{'{3,32}'}</span>
+          Options
+        </button>
+        <Button type="submit" disabled={busy} className="h-11 sm:h-12 sm:px-7 sm:text-lg">{busy ? 'Shortening…' : 'Shorten'}</Button>
+      </div>
+      {error?.field === 'url' && message}
+
+      {/* grid-rows 0fr→1fr animates to the panel's natural height without measuring it */}
+      <div
+        id={`${ids}-options`}
+        inert={!optionsOpen}
+        className={cn('relative grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows] duration-300 ease-out-expo motion-reduce:transition-none', optionsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}
+      >
+        <div className="overflow-hidden">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 rounded-[20px] bg-surface p-5 sm:mt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-8 sm:rounded-3xl sm:p-7">
+            <div>
+              <label htmlFor={`${ids}-alias`} className="text-muted">Custom alias (3–32 letters, numbers, - or _)</label>
+              <div className={cn('mt-2 flex h-12 items-center rounded-full border-[1.5px] bg-bg pl-5 font-mono text-lg outline-(--focus) has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-offset-3', error?.field === 'alias' ? 'border-error' : 'border-muted')}>
+                <span aria-hidden="true">/</span>
+                <input
+                  ref={aliasRef}
+                  id={`${ids}-alias`}
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={32}
+                  placeholder="my-link"
+                  value={alias}
+                  onChange={(e) => {
+                    setAlias(e.target.value)
+                    if (error?.field === 'alias') setError(null)
+                  }}
+                  aria-invalid={error?.field === 'alias'}
+                  aria-describedby={error?.field === 'alias' ? messageId : undefined}
+                  className="h-full min-w-0 flex-1 rounded-full bg-transparent pr-5 outline-none placeholder:text-muted focus-visible:outline-none"
+                />
+              </div>
+              {error?.field === 'alias' && message}
             </div>
-            <div role="radiogroup" aria-label="Expires" className="flex min-h-10 items-center gap-1 border-t border-line pr-1.5 pl-3.5 font-mono text-[12px]">
-              <span className="mr-auto text-faint" aria-hidden="true">expires</span>
-              {EXPIRY.map(([days, label, spoken]) => (
-                <label key={label} className="inline-flex h-11 cursor-pointer items-center rounded-md px-2.5 text-faint transition-colors hover:text-ink has-checked:bg-field has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent sm:h-7">
-                  <input type="radio" name={`${ids}-expiry`} checked={expiry === days} onChange={() => setExpiry(days)} aria-label={spoken} className="sr-only" />
-                  {label}
-                </label>
-              ))}
+            <div role="radiogroup" aria-labelledby={`${ids}-expires`}>
+              <p id={`${ids}-expires`} className="text-muted">Expires</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {EXPIRY.map(([days, label]) => (
+                  <label key={label} className="inline-flex h-12 cursor-pointer items-center rounded-full border-[1.5px] border-line px-4 font-semibold transition-colors hover:border-ink has-checked:border-ink has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-(--focus)">
+                    <input type="radio" name={`${ids}-expiry`} checked={expiry === days} onChange={() => setExpiry(days)} className="sr-only" />
+                    {label}
+                  </label>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <AnimatePresence mode="popLayout">
-        {result && (
-          <motion.div
-            key={result.short_code}
-            initial={{ opacity: 0, y: -18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={SPRING}
-            style={{ transformOrigin: 'top center' }}
-            className="relative z-0 mx-2 -mt-px flex items-center justify-between gap-3 rounded-b-md border border-t-0 border-line bg-field py-1.5 pr-1.5 pl-3.5"
+      {result && (
+        <motion.div
+          key={result.short_code}
+          initial={{ opacity: 0, x: -24 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ ...SPRING, delay: 0.2 }}
+          className="relative mt-3 flex h-(--h) w-[77%] items-center justify-between gap-3 rounded-full bg-mark pr-2 pl-5.5 text-on-mark [--focus:var(--color-on-mark)] sm:mt-16 sm:w-2/3 sm:pr-2.5 sm:pl-7"
+        >
+          <a
+            href={result.short_url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={displayUrl(result.short_url)}
+            className="flex h-11 min-w-0 items-center rounded-full font-mono text-[19px] font-bold underline-offset-4 hover:underline sm:text-[22px]"
           >
-            <span className="flex min-w-0 items-center gap-2 font-mono text-[12px]">
-              <span className="text-live" aria-hidden="true">201</span>
-              <a
-                href={result.short_url}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={displayUrl(result.short_url)}
-                className="inline-flex min-h-11 min-w-0 items-center truncate font-medium tracking-tight text-ink underline-offset-4 hover:underline sm:min-h-0 dark:text-neutral-200"
-              >
-                <ShortUrl link={result} />
-              </a>
-            </span>
-            <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <div className="mt-2 flex min-h-5 items-center justify-between gap-3 font-mono text-[11px] text-faint">
-        {error ? (
-          <p id={messageId} className="inline-flex items-center gap-1.5 text-accent">
-            <AlertIcon size={12} className="shrink-0" />
-            {error.message}
-          </p>
-        ) : (
-          <span>302 · tracked</span>
-        )}
-        <span className="hidden items-center gap-1.5 sm:inline-flex" aria-hidden="true">
-          <Kbd>/</Kbd> focus <Kbd>↵</Kbd> shorten
-        </span>
-      </div>
+            <ShortUrl link={result} />
+          </a>
+          <CopyButton text={result.short_url} copied={copied} onCopy={onCopy} className="border-on-mark bg-on-mark text-mark hover:bg-flood-visited hover:text-white sm:h-12 sm:px-7 sm:text-lg" />
+        </motion.div>
+      )}
     </form>
   )
 }
@@ -274,42 +248,35 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
 type LinksProps = { links: ShortLink[]; status: LoadStatus; now: number; copied: string | null; onCopy: (t: string) => void; onOpen: (code: string) => void }
 
 function Links({ links, status, now, copied, onCopy, onOpen }: LinksProps) {
-  const total = links.reduce((sum, l) => sum + l.click_count, 0)
-
   return (
-    <section aria-labelledby="links-heading" className="mt-12">
-      <div className="mb-3 flex items-center gap-3">
-        <h2 id="links-heading" className="shrink-0 text-[13px] font-semibold tracking-tight">Links</h2>
-        <NodeRail nodes={links.length} />
-        <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums">
-          {links.length > 0 ? <Telemetry count={total} unit="click" /> : 'local'}
-        </span>
+    <section aria-labelledby="links-heading" className="mt-12 sm:mt-14">
+      <div className="mb-3 flex items-baseline justify-between gap-3 sm:mb-4">
+        <h2 id="links-heading" className="text-2xl font-extrabold tracking-[-0.015em] font-stretch-108% sm:text-[26px]">Links</h2>
+        <p className="text-[15px] text-muted sm:text-base">Saved in this browser only</p>
       </div>
 
       {status === 'error' && (
-        <p className="mb-2 inline-flex items-center gap-1.5 font-mono text-[11px] text-accent">
-          <AlertIcon size={12} /> telemetry offline · retrying
+        <p className="mb-3 flex items-start gap-2 font-medium text-error">
+          <AlertIcon size={18} className="mt-0.75 shrink-0" /> Can’t reach the server, so click counts may be out of date. Trying again every few seconds.
         </p>
       )}
 
       {status === 'loading' && links.length === 0 ? (
-        <ul className="divide-y divide-line overflow-hidden rounded-md border border-line" aria-busy="true" aria-label="Loading links">
+        <ul className={LIST} aria-busy="true" aria-label="Loading links">
           {[0, 1, 2].map((i) => (
-            <li key={i} className="flex items-center gap-3 px-3 py-2.5">
-              <span className="h-[30px] w-[26px] rounded-[3px] bg-field motion-safe:animate-pulse" />
-              <span className="h-2.5 flex-1 rounded-sm bg-field motion-safe:animate-pulse" />
+            <li key={i} className="flex h-24 flex-col justify-center gap-2.5 px-4.5 sm:h-20 sm:px-7">
+              <span className="h-4 w-28 rounded-full bg-line motion-safe:animate-pulse" />
+              <span className="h-3 w-3/5 rounded-full bg-line motion-safe:animate-pulse" />
             </li>
           ))}
         </ul>
-      ) : links.length === 0 ? (
-        <div className="rounded-md border border-dashed border-line px-6 py-8 text-center">
-          <p className="text-sm font-medium">No links yet</p>
-          <p className="mx-auto mt-1 max-w-[320px] text-[13px] leading-relaxed text-muted">
-            Paste a long URL above. Its short link lands here with a live click count, saved in this browser only.
-          </p>
+      ) : links.length === 0 ? status !== 'error' && ( // offline, "none yet" would be a guess
+        <div className="rounded-[20px] bg-surface px-6 py-10 sm:rounded-3xl sm:px-7">
+          <p className="text-xl font-bold">No links yet</p>
+          <p className="mt-1.5 max-w-[46ch] text-muted">Paste a long URL above. Its short link lands here in blue, and turns purple on its first click.</p>
         </div>
       ) : (
-        <motion.ul layout transition={SPRING} className="divide-y divide-line overflow-hidden rounded-md border border-line">
+        <motion.ul layout transition={SPRING} className={LIST}>
           <AnimatePresence initial={false}>
             {links.map((link) => (
               <LinkRow key={link.short_code} link={link} now={now} copied={copied} onCopy={onCopy} onOpen={onOpen} />
@@ -322,7 +289,6 @@ function Links({ links, status, now, copied, onCopy, onOpen }: LinksProps) {
 }
 
 export default function Dashboard() {
-  const [dark, toggleTheme] = useTheme()
   const [codes, setCodes] = useState<string[]>(readCodes)
   const { links, status } = useAnalytics(codes) // re-fetches when codes change
   const [announcement, setAnnouncement] = useState('')
@@ -369,12 +335,14 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-dvh bg-bg font-sans text-ink">
-      <Header dark={dark} onToggleTheme={toggleTheme} />
-      <main className="mx-auto max-w-[640px] px-4 pt-16 pb-16 sm:pt-24">
-        <h1 className="mb-6 text-[32px] leading-none font-bold tracking-tighter sm:text-[40px]">Shorten a link.</h1>
+      <div className="mx-auto max-w-[1000px] px-5 pt-4 pb-24 sm:pt-5">
+      <Header />
+      <main className="pt-7 sm:pt-12">
+        <h1 className="display mb-7 text-[min(10.2vw,56px)] sm:mb-8">Shorten a link.</h1>
         <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
         <Links links={links} status={status} now={now} copied={copied} onCopy={(t) => void copy(t)} onOpen={setOpenCode} />
       </main>
+      </div>
       <LinkSheet
         link={links.find((l) => l.short_code === openCode) ?? null}
         now={now}
@@ -391,10 +359,10 @@ export default function Dashboard() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
             transition={SPRING}
-            className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-[400px] items-center justify-between gap-3 rounded-md border border-line-strong bg-bg py-1.5 pr-1.5 pl-4 text-[13px]"
+            className="on-dark fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-[400px] items-center justify-between gap-3 rounded-full bg-night py-1.5 pr-1.5 pl-6 text-lg dark:bg-line"
           >
             <span className="truncate">Removed <span className="font-mono">/{undo.code}</span></span>
-            <Button variant="ghost" className="h-11 sm:h-8" onClick={restore}>Undo</Button>
+            <Button variant="mark" onClick={restore}>Undo</Button>
           </motion.div>
         )}
       </AnimatePresence>

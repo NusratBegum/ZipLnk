@@ -2,12 +2,11 @@ import type { ComponentProps } from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '../../lib/utils'
 
-// shadcn/ui Tabs (Radix: roving focus, arrow keys, aria-selected). The sliding indicator is
-// rendered by the caller with a shared motion `layoutId`, because only it knows the active value.
+// shadcn/ui Tabs (Radix: roving focus, arrow keys, aria-selected), styled for the dark code panels.
 export const Tabs = TabsPrimitive.Root
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List data-slot="tabs-list" className={cn('flex items-end', className)} {...props} />
+  return <TabsPrimitive.List data-slot="tabs-list" className={cn('flex items-center gap-1', className)} {...props} />
 }
 
 export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {
@@ -15,7 +14,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'relative inline-flex min-h-11 items-center px-2.5 py-2.5 font-mono sm:min-h-0 text-[12px] text-faint transition-colors hover:text-ink data-[state=active]:text-ink',
+        'inline-flex h-11 items-center rounded-full px-4 font-bold text-white/70 transition-colors hover:text-white data-[state=active]:bg-white/15 data-[state=active]:text-white',
         className,
       )}
       {...props}

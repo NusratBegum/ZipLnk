@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorMessage, readCodes } from './api'
-import { age, displayUrl, expiryLabel, hostOf, isExpired, looksLikeUrl, normalizeUrl, plural } from './format'
+import { displayUrl, expiryLabel, isExpired, looksLikeUrl, normalizeUrl, plural } from './format'
 
 describe('format', () => {
   it('adds https:// to bare domains and leaves schemes alone', () => {
@@ -10,22 +10,10 @@ describe('format', () => {
     expect(normalizeUrl('   ')).toBe('')
   })
 
-  it('formats ages like telemetry', () => {
-    const now = Date.parse('2026-11-07T12:00:00Z')
-    const at = (s: number) => new Date(now - s * 1000).toISOString()
-    expect(age(at(10), now)).toBe('now')
-    expect(age(at(5 * 60), now)).toBe('5m')
-    expect(age(at(3 * 3600), now)).toBe('3h')
-    expect(age(at(2 * 86400), now)).toBe('2d')
-    expect(age(at(-60), now)).toBe('now') // clock skew never shows negative ages
-  })
-
-  it('pluralises, strips schemes and finds hosts', () => {
+  it('pluralises and strips schemes', () => {
     expect(plural(1, 'click')).toBe('1 click')
     expect(plural(1042, 'click')).toBe(`${(1042).toLocaleString()} clicks`)
     expect(displayUrl('https://ziplnk.app/py-docs')).toBe('ziplnk.app/py-docs')
-    expect(hostOf('https://www.github.com/x')).toBe('github.com')
-    expect(hostOf('not a url')).toBe('not a url')
   })
 })
 

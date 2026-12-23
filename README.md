@@ -1,8 +1,8 @@
 # ZipLnk
 
 [![CI](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml/badge.svg)](https://github.com/NusratBegum/ZipLnk/actions/workflows/ci.yml)
-[![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0b0b0d)](https://ziplnk-eight.vercel.app)
-[![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-047857)](https://ziplnk-b8ba9033.fastapicloud.dev/docs)
+[![Live site](https://img.shields.io/badge/live-ziplnk--eight.vercel.app-0000ee)](https://ziplnk-eight.vercel.app)
+[![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-551a8b)](https://ziplnk-b8ba9033.fastapicloud.dev/docs)
 
 **Short links that report back.** Paste a URL, get a 6-character link, and watch every click land as it happens. No account, no tracking pixels: a 302 and a counter.
 
@@ -10,7 +10,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-  <img alt="ZipLnk landing page: the headline 'Short links that report back.' next to a live demo of a link being shortened" src="docs/hero-light.png">
+  <img alt="ZipLnk landing page: the headline 'Short links that report back.' above a long URL that runs down a diagonal into a short link with three clicks" src="docs/hero-light.png">
 </picture>
 
 ## What it does
@@ -26,7 +26,7 @@
 
 Built mobile-first: every page is checked at phone size in CI, with 44px touch targets.
 
-<img alt="ZipLnk on a phone: the landing page, the app with two links, and the link details sheet with its QR code" src="docs/mobile.png">
+<img alt="ZipLnk on a phone: the landing page, the app with three links, and the link details sheet with its QR code" src="docs/mobile.png">
 
 ## Architecture
 
@@ -67,7 +67,7 @@ flowchart LR
 - **Fail fast:** database connections now time out after 10 seconds, so a request gets an error instead of hanging.
 - **Keepalive:** a daily Vercel schedule calls `frontend/api/keepalive.js`, which queries the database through the API so it never goes a week without traffic. (A first version ran on GitHub Actions and stopped when the account's Actions runs were blocked; Vercel already hosts the site, so the job moved there.)
 
-**No layout shift.** The landing page's looping demo once grew and shrank as it played, pushing the page and making menu jumps land under the header. It now reserves its final size, and an e2e test fails if anything below it moves.
+**No layout shift.** The landing page's demo once grew and shrank as it played, pushing the page and making menu jumps land under the header. It now plays once and reserves its final size, and an e2e test fails if anything below it moves.
 
 **Accessible by default.**
 - Touch targets are at least 44px on phones, enforced in tests.
