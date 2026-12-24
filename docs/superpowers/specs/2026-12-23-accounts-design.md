@@ -84,6 +84,22 @@ Figma, page "v4 — Link colours", frames "App signed out", "App signed in", "Li
 
 Figma: https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487
 
+## Privacy (first half of part 4, moved ahead of statistics)
+
+- **People can delete their account**, and its links go with it. *(decided: it's their right)*
+- Clerk posts `user.deleted` to `POST /webhooks/clerk`. **The message is only a hint:** the API asks Clerk whether the
+  account is really gone, and only a clear "no such user" deletes anything. Forged messages do nothing, and there is no
+  signing secret to look after. Anything uncertain answers 409, so Clerk sends the message again later. *(call)*
+- Links are retired exactly like a single delete: destination and owner erased, short code never reused.
+- Known gap: a session or API key can outlive its account by about a minute, so a script creating links in that minute
+  would leave one behind.
+- **A Privacy page** in plain words, linked from the footer and the sign-in form. No cookie banner: the only cookies are
+  Clerk's, for signing in and keeping bots out. Revisit both when statistics arrive.
+- Not chosen: checking daily which owners still exist (pointing the API at another Clerk app would look like everyone
+  left, and delete every link), and our own "delete account" button (misses deletions made in Clerk's dashboard).
+
+Figma: https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=50-216
+
 ## Approaches considered
 
 | Way | Trade-off |

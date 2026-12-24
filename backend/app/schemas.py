@@ -81,5 +81,12 @@ class LinksResponse(BaseModel):
     items: list[URLResponse]
 
 
+class ClerkEvent(BaseModel):
+    """The parts of a Clerk webhook message we read."""
+
+    type: str
+    data: dict[str, object]
+
+
 class ErrorResponse(BaseModel):
     detail: str

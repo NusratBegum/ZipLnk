@@ -2,6 +2,8 @@
 
 from typing import Annotated
 
+from clerk_backend_api import Clerk
+from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.security import (
     AuthenticateRequestOptions,
     AuthErrorReason,
@@ -16,7 +18,7 @@ from app.ratelimit import SlidingWindowLimiter, enforce
 
 # auto_error off: we answer 401 ourselves. Requiring the header also means a cookie alone never signs anyone in.
 bearer = HTTPBearer(auto_error=False, description="Session token, or an API key from your account panel")
-# Every API key is checked with Clerk over the network, so guesses are throttled before they get that far.
+# API keys and deleted accounts are checked with Clerk over the network, so guesses are throttled before that.
 key_limiter = SlidingWindowLimiter(60, window=60)
 
 # Our side or Clerk's is broken; telling people they are signed out would send them round in circles.
@@ -57,6 +59,18 @@ async def current_user(
     if not state.is_signed_in or not str(user).startswith("user_"):
         raise unauthorized
     return str(user)
+
+
+async def account_is_gone(user_id: str, settings: Settings) -> bool:
+    """True only when Clerk itself says there is no such user. Any other answer, or none, is a no."""
+    try:
+        async with Clerk(bearer_auth=settings.clerk_secret_key) as clerk:
+            await clerk.users.get_async(user_id=user_id, retries=None, timeout_ms=5_000)
+    except ClerkErrors as exc:
+        return exc.status_code == 404
+    except Exception:
+        return False
+    return False
 
 
 CurrentUser = Annotated[str, Depends(current_user)]

@@ -337,6 +337,58 @@ async def test_unusable_api_keys_are_refused(client: AsyncClient, monkeypatch: p
     assert (await client.get("/api/v1/links", headers=API_KEY)).status_code == 401
 
 
+def clerk_error(status: int, code: str) -> httpx.Response:
+    return httpx.Response(status, json={"errors": [{"message": code, "long_message": code, "code": code}]})
+
+
+NO_SUCH_USER = clerk_error(404, "resource_not_found")
+
+
+def account_event(user: str, kind: str = "user.deleted") -> dict[str, object]:
+    return {"type": kind, "data": {"id": user, "deleted": True, "object": "user"}}
+
+
+async def test_deleting_an_account_deletes_its_links(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    ana = [await shorten(client, "user_ana") for _ in range(2)]
+    bo = await shorten(client, "user_bo")
+    calls = clerk_answers(monkeypatch, NO_SUCH_USER)
+    for _ in range(2):  # Clerk may deliver the same message twice
+        assert (await client.post("/webhooks/clerk", json=account_event("user_ana"))).status_code == 204
+    assert calls[0].url.path == "/v1/users/user_ana"
+    assert [(await client.get(f"/{code}")).status_code for code in [*ana, bo]] == [404, 404, 302]
+    assert (await client.get("/api/v1/links")).json()["items"] == []
+    reuse = {"long_url": "https://evil.example", "custom_alias": ana[0]}
+    assert (await client.post("/api/v1/shorten", json=reuse, headers=as_user("user_bo"))).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, json={"id": "user_ana"}),  # a forged message: the account is still there
+        clerk_error(401, "clerk_key_invalid"),
+        httpx.Response(404, text="no such page"),  # a proxy's 404, not Clerk's
+        httpx.Response(500, text="oops"),
+        httpx.ConnectError("down"),
+    ],
+)
+async def test_links_survive_unless_clerk_confirms_the_account_is_gone(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response | Exception
+) -> None:
+    code = await shorten(client, "user_ana")
+    calls = clerk_answers(monkeypatch, answer)
+    # Not a 2xx, so Clerk sends a real message again later.
+    assert (await client.post("/webhooks/clerk", json=account_event("user_ana"))).status_code == 409
+    assert len(calls) == 1 and (await client.get(f"/{code}")).status_code == 302
+
+
+async def test_other_clerk_messages_are_ignored(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    code = await shorten(client, "user_ana")
+    calls = clerk_answers(monkeypatch, NO_SUCH_USER)
+    for event in (account_event("user_ana", "user.updated"), account_event("user_../ana"), account_event("sess_ana")):
+        assert (await client.post("/webhooks/clerk", json=event)).status_code == 204
+    assert calls == [] and (await client.get(f"/{code}")).status_code == 302
+
+
 async def test_clerk_outage_is_not_reported_as_signed_out(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
     clerk_answers(monkeypatch, httpx.ConnectError("down"))
     assert (await client.get("/api/v1/links", headers=API_KEY)).status_code == 503

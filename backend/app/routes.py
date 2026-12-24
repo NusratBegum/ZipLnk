@@ -1,5 +1,6 @@
 """HTTP layer: request parsing, status codes and response shaping. No SQL here."""
 
+import re
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -8,12 +9,20 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import crud
-from app.auth import CurrentUser
+from app.auth import CurrentUser, account_is_gone, key_limiter
 from app.config import Settings, get_settings
 from app.database import get_session
 from app.models import URL
 from app.ratelimit import SlidingWindowLimiter, enforce
-from app.schemas import ALIAS_PATTERN, ErrorResponse, LinksResponse, ShortenRequest, UpdateLinkRequest, URLResponse
+from app.schemas import (
+    ALIAS_PATTERN,
+    ClerkEvent,
+    ErrorResponse,
+    LinksResponse,
+    ShortenRequest,
+    UpdateLinkRequest,
+    URLResponse,
+)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -105,6 +114,21 @@ async def delete_link(
     if not await crud.retire_url(session, short_code, user):
         # Same answer for "not yours" and "doesn't exist", so nobody can probe for other people's links.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+
+
+@redirect_router.post("/webhooks/clerk", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
+async def clerk_event(event: ClerkEvent, request: Request, session: SessionDep, settings: SettingsDep) -> None:
+    """Clerk announces a deleted account; its links go too.
+
+    Anyone can post here, so the message is only a hint: nothing happens until Clerk confirms the account is gone.
+    """
+    user = str(event.data.get("id"))
+    if event.type != "user.deleted" or not re.fullmatch(r"user_\w+", user, re.ASCII):
+        return
+    enforce(key_limiter, request.client.host if request.client else "unknown")
+    if not await account_is_gone(user, settings):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Clerk has not confirmed this")  # Clerk tries again later
+    await crud.retire_account(session, user)
 
 
 @redirect_router.get("/health", include_in_schema=False)

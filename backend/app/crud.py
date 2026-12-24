@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, update
+from sqlalchemy import ColumnElement, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
@@ -117,17 +117,22 @@ async def update_url(session: AsyncSession, short_code: str, owner_id: str, chan
     return url
 
 
-async def retire_url(session: AsyncSession, short_code: str, owner_id: str) -> bool:
-    """Delete a link for good. False when the owner has no such link.
+async def _retire(session: AsyncSession, *which: ColumnElement[bool]) -> int:
+    """Delete links for good and say how many.
 
-    The emptied row stays, so a code that is already printed or shared can never be claimed by someone else.
+    The emptied rows stay, so a code that is already printed or shared can never be claimed by someone else.
     """
-    stmt = (
-        update(URL)
-        .where(col(URL.short_code) == short_code, col(URL.owner_id) == owner_id)
-        .values(long_url="", owner_id=None, expires_at=utcnow())
-        .returning(col(URL.id))
-    )
-    retired = (await session.execute(stmt)).scalar_one_or_none()
+    stmt = update(URL).where(*which).values(long_url="", owner_id=None, expires_at=utcnow()).returning(col(URL.id))
+    retired = (await session.execute(stmt)).scalars().all()
     await session.commit()
-    return retired is not None
+    return len(retired)
+
+
+async def retire_url(session: AsyncSession, short_code: str, owner_id: str) -> bool:
+    """Delete one link. False when the owner has no such link."""
+    return await _retire(session, col(URL.short_code) == short_code, col(URL.owner_id) == owner_id) == 1
+
+
+async def retire_account(session: AsyncSession, owner_id: str) -> int:
+    """Delete every link of an account that no longer exists."""
+    return await _retire(session, col(URL.owner_id) == owner_id)
