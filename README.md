@@ -123,7 +123,7 @@ cd frontend && npm run e2e
 
 ## API
 
-Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session token from the site, or a personal API key (`ak_…`) if the Clerk app has API keys switched on. Without one: `401`.
+Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session token from the site, or a personal API key (`ak_…`) made in the account panel. Without one: `401`. (Running your own copy? Switch on user API keys in your Clerk app first.)
 
 | Method | Path | What it does |
 |---|---|---|

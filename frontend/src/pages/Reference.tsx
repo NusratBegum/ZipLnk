@@ -84,7 +84,7 @@ export default function Reference() {
           <section id="auth" aria-labelledby="auth-title" className="scroll-mt-8 space-y-5">
             <h2 id="auth-title" className="display text-3xl sm:text-4xl">Sign-in and keys</h2>
             <p className="max-w-[68ch] text-lg leading-normal">
-              Following a short link needs nothing. Every call under <span className="font-mono text-[0.9em] font-bold">/api/v1</span> needs a personal key, and only ever sees the links of the account behind it. Create one in the app: sign in, press the round button at the top, then Manage account and API keys. Send it as <span className="font-mono text-[0.9em] font-bold [overflow-wrap:anywhere]">Authorization: Bearer ak_…</span> and keep it out of public code. You can revoke a key in the same place.
+              Following a short link needs nothing. Every call under <span className="font-mono text-[0.9em] font-bold">/api/v1</span> needs a personal key, and only ever sees the links of the account behind it. Create one in the app: sign in, press the round button at the top, then Manage account and API keys. Send it as <span className="font-mono text-[0.9em] font-bold [overflow-wrap:anywhere]">Authorization: Bearer ak_…</span> and keep it out of public code. You can revoke a key in the same place; it can take about a minute to stop working.
             </p>
           </section>
 
