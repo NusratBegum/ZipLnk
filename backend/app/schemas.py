@@ -12,7 +12,7 @@ ALIAS_PATTERN = r"^[A-Za-z0-9_-]{3,32}$"
 # Paths the app already serves; an alias with these names would be unreachable or shadow them.
 # Includes the frontend routes (app, reference, not-found) so site and API can share one domain.
 RESERVED_ALIASES: frozenset[str] = frozenset(
-    {"api", "docs", "redoc", "openapi.json", "health", "static", "admin", "app", "reference", "not-found"}
+    {"api", "docs", "redoc", "openapi.json", "health", "static", "admin", "app", "reference", "privacy", "not-found"}
 )
 _CONTROL_OR_SPACE = re.compile(r"[\s\x00-\x1f\x7f]")
 

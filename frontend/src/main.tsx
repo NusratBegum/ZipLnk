@@ -6,17 +6,19 @@ import '@fontsource-variable/jetbrains-mono'
 import './index.css'
 import Home from './pages/Home'
 import NotFound from './pages/NotFound'
+import Privacy from './pages/Privacy'
 import Reference from './pages/Reference'
 
 // On demand: it brings Clerk's sign-in with it, which no other page needs.
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 
-// shortcut: four static routes resolved from the path (full page loads); move to a router
+// shortcut: five static routes resolved from the path (full page loads); move to a router
 // if pages start sharing client state or need nested layouts.
 const ROUTES: Record<string, [ComponentType, string]> = {
   '/': [Home, 'ZipLnk · short links that report back'],
   '/app': [Dashboard, 'Shorten a link · ZipLnk'],
   '/reference': [Reference, 'API reference · ZipLnk'],
+  '/privacy': [Privacy, 'Privacy · ZipLnk'],
 }
 const path = window.location.pathname.replace(/\/+$/, '') || '/'
 const [Page, title] = ROUTES[path] ?? [NotFound, 'Link not found · ZipLnk']

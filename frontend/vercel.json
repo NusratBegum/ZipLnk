@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "claude/stoic-allen-zjp22s": false } },
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
   "schedules": {
     "keepalive": { "schedule": "17 6 * * *", "path": "/api/keepalive", "requestMethod": "GET" }

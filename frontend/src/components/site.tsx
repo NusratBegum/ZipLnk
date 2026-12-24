@@ -8,7 +8,7 @@ import { CopyButton, Logo, SPRING, useClipboard } from './link-kit'
 import { Button } from './ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 
-const GITHUB_URL = 'https://github.com/NusratBegum/ZipLnk'
+export const GITHUB_URL = 'https://github.com/NusratBegum/ZipLnk'
 const FIGMA_URL = 'https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan'
 /** Page gutter: panels sit edge to edge with a small gap, capped at the width they were drawn for. */
 export const PAGE = 'mx-auto flex w-full max-w-[1440px] flex-col gap-2 p-2 sm:gap-4 sm:p-4'
@@ -94,7 +94,7 @@ export function Navbar({ onDark = false }: { onDark?: boolean }) {
   )
 }
 
-const FOOTER: Array<[string, string]> = [['Shorten a link', '/app'], ['How it works', '/#how'], ['API reference', '/reference'], ['GitHub', GITHUB_URL], ['Design system', FIGMA_URL]]
+const FOOTER: Array<[string, string]> = [['Shorten a link', '/app'], ['How it works', '/#how'], ['API reference', '/reference'], ['Privacy', '/privacy'], ['GitHub', GITHUB_URL], ['Design system', FIGMA_URL]]
 const WORDMARK: Array<[string, string]> = [['Z', '125%'], ['i', '116%'], ['p', '104%'], ['L', '90%'], ['n', '76%'], ['k', '62%']]
 
 /** The wordmark gets narrower letter by letter: the name does what the product does. */

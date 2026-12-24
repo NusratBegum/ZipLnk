@@ -24,7 +24,8 @@ No clutter: one input, an optional custom alias, and a private list of your link
 - Optional expiry in days (API supports it; UI may omit).
 - Sign-in (Clerk: Google or an email code) is required to create, list, edit or delete links. Opening a short link never needs an account.
 - An owner can change where a link goes and when it expires, or stop it and start it again; the code, QR and clicks stay.
-- Deleting a link stops it for everyone, and its code is never reused.
+- Deleting a link stops it for everyone, and its code is never reused. Deleting an account does this to all its links.
+- A Privacy page says what is kept, where, and how to delete it. No ads, no trackers, no cookie banner. Any new stored data, cookie or host must be added there.
 
 ## Brand Commitments
 Name: **ZipLnk**. "Link colours" (approved Dec 2026): the browser's own link blue, visited purple and a yellow short link, on large flat rounded panels; Archivo with its width axis for UI and headings, JetBrains Mono for URLs and code. Details in `DESIGN.md`. Dark and light mode required.

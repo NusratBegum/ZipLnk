@@ -382,6 +382,7 @@ function Gate() {
 // Clerk draws the sign-in form and the account panel. These put them in our colours, in both themes.
 const CLERK_LOOK = {
   cssLayerName: 'clerk', // declared in index.css, below our utilities
+  options: { privacyPageUrl: '/privacy' },
   variables: {
     colorPrimary: 'var(--link)',
     colorPrimaryForeground: 'var(--surface)',
@@ -418,9 +419,19 @@ const SIGN_IN_FORM = {
   formButtonPrimary: `h-12 rounded-full bg-link bg-none text-[17px] font-bold shadow-none after:hidden hover:bg-visited ${CLERK_FOCUS}`,
 }
 
+/** Clerk's own text says some data may be kept. Here nothing is: the API deletes the links once the account is gone. */
+const CLERK_WORDS = {
+  userProfile: {
+    deletePage: {
+      messageLine1: 'This deletes your account and all your links.',
+      messageLine2: 'Links you’ve shared will stop working for everyone. You can’t undo this.',
+    },
+  },
+}
+
 export default function Dashboard() {
   return (
-    <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY} appearance={CLERK_LOOK}>
+    <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY} appearance={CLERK_LOOK} localization={CLERK_WORDS}>
       <Gate />
     </ClerkProvider>
   )

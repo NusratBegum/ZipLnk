@@ -19,6 +19,7 @@
 - **Share anywhere:** copy in one tap, or download a print-ready QR code.
 - **Set an expiry** (1, 7 or 30 days); expired links stop redirecting.
 - **Change your mind:** send a link somewhere else, or stop it and start it again. The short link and its QR code stay the same.
+- **Leave whenever you like:** deleting your account deletes your links too. [What is kept, in plain words](https://ziplnk-eight.vercel.app/privacy).
 - **Your links, on every device:** sign in with Google or an email code. Only you can see or delete your links; anyone can open them.
 - **Script it:** the app is a client of the same public JSON API.
 
@@ -32,13 +33,14 @@ Built mobile-first: every page is checked at phone size in CI, with 44px touch t
 
 ```mermaid
 flowchart LR
-  U([Browser]) -- "pages: /, /app, /reference" --> V["Vercel<br/>React 19 + Vite static build"]
+  U([Browser]) -- "pages: /, /app, /reference, /privacy" --> V["Vercel<br/>React 19 + Vite static build"]
   U -- "sign in" --> C["Clerk<br/>accounts and sessions"]
-  U -- "create, list, delete links<br/>with a session token" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
+  U -- "create, list, edit, delete links<br/>with a session token" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
   U -- "GET /code" --> A
   A -- "302 Location" --> U
   A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls table, RLS on")]
   A -. "public keys to check tokens" .-> C
+  C -. "account deleted" .-> A
   G["GitHub Actions"] -. "CI on every push" .-> A
   V -. "daily schedule: keepalive ping" .-> A
 ```
@@ -66,6 +68,8 @@ flowchart LR
 
 **Stopping a link is just an expiry.** There is no separate "paused" state: stopping sets the expiry in the past, and picking a new one starts the link again. The redirect keeps its one condition and the table keeps its columns. The stop is dated a day back, so a phone whose clock runs behind doesn't show a stopped link as working.
 
+**Deleting an account deletes its links, on Clerk's word only.** Clerk announces a deleted account to `POST /webhooks/clerk`. Anyone could post there, so the message is treated as a hint: the API asks Clerk whether the account is really gone, and only a clear "no such user" erases anything. A forged message, an outage or a wrong key deletes nothing, there is no signing secret to manage, and Clerk retries until it gets a yes.
+
 **Least privilege in production.** The API connects as `ziplnk_api`, a login that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
 
 **Abuse limits.** Creates are rate-limited per account (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
@@ -87,9 +91,9 @@ flowchart LR
 
 | Suite | Tool | Covers | Count |
 |---|---|---|---|
-| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 49 |
+| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, account deletion, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 56 |
 | Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 6 |
-| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, no console errors, no sideways scroll, touch-target sizes, rate limiting | 56 |
+| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, the Privacy page and its no-cookies promise, no console errors, no sideways scroll, touch-target sizes, rate limiting | 58 |
 
 CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data. Clerk is replaced by a stand-in that signs tokens with a key made for each run; the API verifies them for real.
 
@@ -107,7 +111,7 @@ cd backend && uv sync && uv run fastapi dev
 cd frontend && npm install && npm run dev
 ```
 
-Open http://localhost:5173 (landing), `/app` (the app), `/reference` (API reference). Interactive API docs are at http://localhost:8000/docs. If you ran an earlier version, delete `backend/ziplnk.db` first: links now have an owner.
+Open http://localhost:5173 (landing), `/app` (the app), `/reference` (API reference), `/privacy`. Interactive API docs are at http://localhost:8000/docs. If you ran an earlier version, delete `backend/ziplnk.db` first: links now have an owner.
 
 ```bash
 cd backend && uv run pytest
@@ -137,7 +141,7 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 ## Deploy
 
 - **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` and `VITE_CLERK_PUBLISHABLE_KEY` are baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
-- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login, and `CLERK_SECRET_KEY` (secret).
+- **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login, and `CLERK_SECRET_KEY` (secret). In Clerk, add a webhook endpoint `<api>/webhooks/clerk` for the `user.deleted` event only.
 - **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/). Later changes: [`supabase/migrations/`](supabase/migrations/).
 
 ## Project layout
@@ -145,7 +149,7 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 ```
 backend/app/
   routes.py      HTTP only: status codes, error mapping, rate-limit dependency
-  auth.py        Who is calling: Clerk session token or API key to a user id
+  auth.py        Who is calling: Clerk session token or API key to a user id; is an account gone
   crud.py        Every query: create (collision retry), resolve-and-count, list, edit, delete
   schemas.py     Request/response models and input validation
   models.py      The urls table (unique short_code, owner)
@@ -154,7 +158,7 @@ backend/app/
   config.py      Settings from the environment
   main.py        App factory: CORS, error handlers, lifespan, routers
 frontend/src/
-  pages/         Home (landing), Dashboard (the app), Reference, NotFound
+  pages/         Home (landing), Dashboard (the app), Reference, Privacy, NotFound
   components/    link-kit (rows, live counts, copy), link-sheet (details, QR, edit, delete), site chrome, shadcn/ui
   lib/           API client and types, formatting, theme
 frontend/e2e/    Playwright suites: api, desktop, mobile, rate-limit
@@ -177,7 +181,7 @@ One FastAPI process won't do that, but nothing in the design blocks it:
 - **A short custom domain.** Today's links are longer than they should be.
 - **Redis** for the rate limiter and a redirect cache.
 - **Alembic migrations.**
-- **Trust:** Privacy and Terms pages, a way to report a link, deleting an account with its links.
+- **Trust:** a Terms page, a way to report a link, a blocklist.
 
 ---
 

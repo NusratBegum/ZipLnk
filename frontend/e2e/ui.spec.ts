@@ -405,6 +405,33 @@ test('reference: endpoints, rules and errors are documented', async ({ page }) =
   await expectTouchTargets(page)
 })
 
+test.describe('a newcomer', () => {
+  test.use({ signedIn: false })
+
+  test('privacy: reachable from the footer, and the public pages keep its promises', async ({ page }) => {
+    const elsewhere: string[] = []
+    page.on('request', (r) => { if (!r.url().startsWith(WEB) && !r.url().startsWith('data:')) elsewhere.push(r.url()) })
+    await page.goto('/reference')
+    await page.goto('/')
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+    await expect(page).toHaveURL(`${WEB}/privacy`)
+    await expect(page).toHaveTitle('Privacy · ZipLnk')
+    await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+    for (const name of ['What is kept', 'When someone opens your link', 'Who can see it', 'Deleting it', 'Questions']) {
+      await expect(page.getByRole('heading', { level: 2, name })).toBeVisible()
+    }
+    await expect(page.getByRole('main').getByRole('link', { name: 'Open app' })).toHaveAttribute('href', '/app')
+    await expect(page.getByRole('link', { name: 'Open an issue' })).toHaveAttribute('href', /github\.com\/NusratBegum\/ZipLnk\/issues$/)
+    await expectNothingHidden(page)
+    await expectNoHorizontalScroll(page)
+    await expectTouchTargets(page)
+    // What the page says about cookies and trackers, checked rather than trusted.
+    expect(await page.context().cookies()).toEqual([])
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+    expect(elsewhere).toEqual([])
+  })
+})
+
 test('404: a dead short link opened in the browser lands on the branded page', async ({ page }) => {
   await page.goto(`${API}/dead${uid().slice(0, 4)}`)
   await expect(page).toHaveURL(new RegExp(`^${WEB}/not-found\\?code=dead`))
