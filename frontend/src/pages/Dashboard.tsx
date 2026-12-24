@@ -68,7 +68,7 @@ function Header({ account = false }: { account?: boolean }) {
   )
 }
 
-function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink) => void; copied: string | null; onCopy: (t: string) => void }) {
+function CommandBar({ deleted, onCreated, copied, onCopy }: { deleted: string | null; onCreated: (link: ShortLink) => void; copied: string | null; onCopy: (t: string) => void }) {
   const { getToken } = useAuth()
   const [url, setUrl] = useState(typedUrl)
   const [alias, setAlias] = useState('')
@@ -76,7 +76,8 @@ function CommandBar({ onCreated, copied, onCopy }: { onCreated: (link: ShortLink
   const [expiry, setExpiry] = useState<Expiry>(null) // kept between links
   const [error, setError] = useState<FieldError | null>(null)
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<ShortLink | null>(null)
+  const [made, setResult] = useState<ShortLink | null>(null)
+  const result = made?.short_code === deleted ? null : made // never point at a link that is gone
   const urlRef = useRef<HTMLInputElement>(null)
   const aliasRef = useRef<HTMLInputElement>(null)
   const ids = useId()
@@ -299,6 +300,7 @@ function YourLinks() {
   const [copied, copy] = useClipboard(setAnnouncement)
   const [now, setNow] = useState(() => Date.now())
   const [openCode, setOpenCode] = useState<string | null>(null)
+  const [deleted, setDeleted] = useState<string | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -317,6 +319,7 @@ function YourLinks() {
   const onDelete = async (code: string) => {
     await apiDelete(getToken, code)
     setOpenCode(null)
+    setDeleted(code)
     setAnnouncement(`Deleted /${code}`)
     void refresh()
   }
@@ -324,7 +327,7 @@ function YourLinks() {
   return (
     <Shell account>
       <h1 className="display mb-7 text-[min(10.2vw,56px)] sm:mb-8">Shorten a link.</h1>
-      <CommandBar onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
+      <CommandBar deleted={deleted} onCreated={onCreated} copied={copied} onCopy={(t) => void copy(t)} />
       <Links links={links} status={status} now={now} copied={copied} onCopy={(t) => void copy(t)} onOpen={setOpenCode} limit={limit} onMore={() => setLimit((l) => l + PAGE_SIZE)} />
       <LinkSheet
         link={links.find((l) => l.short_code === openCode) ?? null}

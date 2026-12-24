@@ -242,6 +242,7 @@ test('app: expiry option, details sheet with QR download, delete asks first', as
   await ask.getByRole('button', { name: 'Delete link' }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByText('No links yet')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(0) // nor does the arrow still offer the dead link
   expect((await request.get(link.short_url, { maxRedirects: 0 })).status()).toBe(404)
   await expectNoHorizontalScroll(page)
 })
