@@ -96,7 +96,9 @@ Figma: https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487
 - **A Privacy page** in plain words, linked from the footer and the sign-in form. No cookie banner: the only cookies are
   Clerk's, for signing in and keeping bots out. Revisit both when statistics arrive.
 - Not chosen: checking daily which owners still exist (pointing the API at another Clerk app would look like everyone
-  left, and delete every link), and our own "delete account" button (misses deletions made in Clerk's dashboard).
+  left, and delete every link), our own "delete account" button (misses deletions made in Clerk's
+  dashboard), and the page sending the message itself (works, but a dropped connection would lose it for good).
+  Clerk's webhook stays the way in. *(decided)*
 
 Figma: https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=50-216
 
