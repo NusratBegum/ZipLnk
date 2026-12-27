@@ -124,6 +124,17 @@ async def test_expired_link_is_404(sessionmaker: async_sessionmaker[AsyncSession
         assert await crud.resolve_and_count(s, url.short_code, now=utcnow() + timedelta(days=2)) is None
 
 
+async def test_a_click_racing_a_delete_is_not_counted(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    async with sessionmaker() as s:
+        code = (await crud.create_url(s, "https://example.com", owner_id="user_ana")).short_code
+        before = utcnow()  # the click's clock was read before the delete landed
+        assert await crud.retire_url(s, code, "user_ana")
+        assert await crud.resolve_and_count(s, code, now=before) is None
+        assert await crud.resolve(s, code, now=before) is None
+        assert (await s.execute(text("SELECT count(*) FROM link_clicks"))).scalar_one() == 0
+        assert (await s.execute(text("SELECT click_count FROM urls"))).scalar_one() == 0
+
+
 async def test_random_collision_retries_with_new_code(
     sessionmaker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -454,6 +465,9 @@ BOTS = [
     "SkypeUriPreview Preview/0.5",
     "Mozilla/5.0 (compatible; Googlebot/2.1)",
     "meta-externalagent/1.1",
+    "Iframely/1.3.1 (+https://iframely.com/docs/about)",
+    "Mozilla/5.0 (compatible; Embedly/0.2)",
+    "Bluesky Cardyb/1.1",
 ]
 
 
@@ -541,6 +555,36 @@ async def test_made_up_sites_are_capped(client: AsyncClient, monkeypatch: pytest
     for site in ("a", "b", "c", "d", "a"):
         await visit(client, code, referer=f"https://{site}.com/")
     assert tallies((await stats(client, code))["sources"]) == [("a.com", 2), ("b.com", 1), ("other", 2)]
+
+
+async def test_direct_is_never_capped_and_takes_no_place(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(crud, "MAX_SOURCES", 2)
+    code = await shorten(client, "user_ana")
+    for site in ("a", "b", "c"):
+        await visit(client, code, referer=f"https://{site}.com/")
+    for _ in range(2):
+        await visit(client, code)
+    expected = [("direct", 2), ("a.com", 1), ("b.com", 1), ("other", 1)]
+    assert tallies((await stats(client, code))["sources"]) == expected
+
+
+async def test_direct_first_leaves_every_place_free(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(crud, "MAX_SOURCES", 2)
+    code = await shorten(client, "user_ana")
+    await visit(client, code)
+    for site in ("a", "b"):
+        await visit(client, code, referer=f"https://{site}.com/")
+    assert tallies((await stats(client, code))["sources"]) == [("a.com", 1), ("b.com", 1), ("direct", 1)]
+
+
+async def test_the_cap_holds_under_simultaneous_clicks(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(crud, "MAX_SOURCES", 2)
+    code = await shorten(client, "user_ana")
+    await asyncio.gather(*(visit(client, code, referer=f"https://{site}.com/") for site in "abcde" * 4))
+    body = await stats(client, code)
+    names = [row["name"] for row in body["sources"]]
+    assert body["clicks"] == 20
+    assert len(names) == 3 and names[-1] == "other"
 
 
 async def test_only_the_five_biggest_sites_are_named(client: AsyncClient) -> None:

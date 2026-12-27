@@ -44,6 +44,6 @@ export function timeLeft(expiresAt: string, now: number): string {
   return days ? `${plural(days, 'day')} left` : 'Under a day left'
 }
 
-const nf = new Intl.NumberFormat()
+export const nf = new Intl.NumberFormat()
 export const plural = (n: number, word: string) => `${nf.format(n)} ${word}${n === 1 ? '' : 's'}`
 export const displayUrl = (url: string) => url.replace(/^https?:\/\//, '')

@@ -7,7 +7,7 @@ const UPDATED = '27 December 2026'
 const KEPT: Array<[what: string, where: string, details: string]> = [
   ['Your account', 'Clerk', 'Your email address, and the basic profile Google shares if you sign in with Google. Also the devices you sign in on, with their IP address and rough location.'],
   ['Your links', 'ZipLnk’s database', 'Where each link goes, its short code, and when it was made and expires.'],
-  ['Clicks', 'ZipLnk’s database', 'Daily totals for each link: how many, which site they came from, and phone, tablet or computer.'],
+  ['Clicks', 'ZipLnk’s database', 'Daily totals for each link: how many, which site they came from, and phone, tablet or computer. The app shows the last 30 days; older totals stay until you delete the link.'],
   ['Sign-in cookies', 'Your browser', 'Set by Clerk, on the app page only. They keep you signed in and keep bots out.'],
   ['Light or dark', 'Your browser', 'Saved only if you press the switch.'],
 ]
@@ -30,7 +30,7 @@ export default function Privacy() {
           <header className="space-y-5">
             <h1 className="display text-[42px] sm:text-[68px]">Privacy</h1>
             <p className="max-w-[62ch] text-lg leading-normal sm:text-xl">
-              ZipLnk keeps your links, how often they were opened, and what it needs to sign you in. No ads, no trackers, and no record of who clicked.
+              ZipLnk keeps your links, daily totals of how often they were opened, from which site and on what kind of device, and what it needs to sign you in. No ads, no trackers, and no record of who clicked.
             </p>
             <p className="text-muted">Last updated {UPDATED}</p>
           </header>

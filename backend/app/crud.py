@@ -66,8 +66,12 @@ async def create_url(
 
 
 def _working(short_code: str, now: datetime) -> tuple[ColumnElement[bool], ...]:
-    """The link with this code, unless it has expired."""
-    return col(URL.short_code) == short_code, or_(col(URL.expires_at).is_(None), col(URL.expires_at) > now)
+    """The link with this code, unless it has expired or been deleted."""
+    return (
+        col(URL.short_code) == short_code,
+        col(URL.long_url) != "",  # a click that read the clock just before a delete would still pass the expiry
+        or_(col(URL.expires_at).is_(None), col(URL.expires_at) > now),
+    )
 
 
 async def resolve(session: AsyncSession, short_code: str, now: datetime | None = None) -> str | None:
@@ -86,6 +90,7 @@ async def resolve_and_count(
     """Hot path for redirects: one indexed UPDATE ... RETURNING both counts the click and fetches the target.
 
     The increment happens in SQL (click_count + 1), so concurrent clicks never lose updates.
+    A second statement adds to the day's total in the same transaction.
     Returns None when the code is unknown or expired.
     """
     now = now or utcnow()
@@ -105,18 +110,21 @@ async def resolve_and_count(
 
 async def _count_day(session: AsyncSession, url_id: int, day: date, source: str, device: str) -> None:
     """Add one to the day's total, in the caller's transaction."""
-    # Other sites this link already has today. "other" itself doesn't use up a place.
+    # Other sites this link already has today. "other" and "direct" don't use up a place.
     taken = (
         select(func.count(distinct(col(LinkClicks.source))))
         .where(col(LinkClicks.url_id) == url_id, col(LinkClicks.day) == day)
-        .where(col(LinkClicks.source).not_in([source, "other"]))
+        .where(col(LinkClicks.source).not_in([source, "other", "direct"]))
         .scalar_subquery()
     )
+    name = literal(source, String(100))
+    if source != "direct":  # not a site, so it is never folded into "other"
+        name = case((taken < MAX_SOURCES, name), else_="other")
     insert = postgresql.insert if session.get_bind().dialect.name == "postgresql" else sqlite.insert
     stmt = insert(LinkClicks).values(
         url_id=url_id,
         day=day,
-        source=case((taken < MAX_SOURCES, literal(source, String(100))), else_="other"),
+        source=name,
         device=device,
         clicks=1,
     )

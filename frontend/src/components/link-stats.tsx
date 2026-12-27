@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { LinkStats, ShortLink } from '../lib/api'
-import { plural } from '../lib/format'
+import { nf, plural } from '../lib/format'
 import { AlertIcon } from './icons'
 import { Button } from './ui/button'
 
@@ -9,6 +9,9 @@ const NAMES = new Map([['direct', 'Direct or unknown'], ['other', 'Other'], ['ph
 
 /** "28 Nov". The server's days are UTC, so they are shown as UTC: west of Greenwich they would read a day early. */
 const dayLabel = (day: string) => new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+// The day daily counts were released; a link older than this has clicks the chart can't show.
+const SINCE = '2026-12-27'
 
 const PLOT = 112 // px, the height of the highest bar
 
@@ -22,13 +25,15 @@ function Chart({ days }: { days: LinkStats['days'] }) {
   const first = dayLabel(days[0]!.day)
   const last = dayLabel(days[end]!.day)
   const day = picked === null ? null : days[picked]
-  const at = picked === null ? 0 : ((picked + 0.5) / days.length) * 100
+  const across = (i: number) => ((i + 0.5) / days.length) * 100 // % of the chart's width, at the middle of bar i
+  const at = picked === null ? 0 : across(picked)
 
   const point = (e: PointerEvent<HTMLDivElement>) => {
     const { left, width } = e.currentTarget.getBoundingClientRect()
     setPicked(Math.min(end, Math.max(0, Math.floor(((e.clientX - left) / width) * days.length))))
   }
   const press = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return // Alt+Left is the browser's Back
     const from = picked ?? end
     const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: end }[e.key]
     if (to === undefined) return
@@ -48,17 +53,20 @@ function Chart({ days }: { days: LinkStats['days'] }) {
           onPointerDown={point}
           // A finger "leaves" as soon as it lifts, and the tapped day should stay.
           onPointerLeave={(e) => e.pointerType === 'mouse' && setPicked(null)}
+          onPointerCancel={() => setPicked(null)}
           onFocus={() => setPicked((p) => p ?? end)}
           onBlur={() => setPicked(null)}
           className="touch-pan-y rounded-lg pt-6"
         >
-          <div className="flex items-end gap-0.5 border-b border-line" style={{ height: PLOT + 1 }}>
+          <div className="relative flex items-end gap-0.5 border-b border-line" style={{ height: PLOT + 1 }}>
             {/* At least 4px, so one click beside a very busy day still shows. */}
-            {days.map((d, i) => (
-              <div key={d.day} className="relative flex-1 rounded-t bg-visited" style={{ height: height(d.clicks), minHeight: d.clicks ? 4 : 0 }}>
-                {i === peak && <span className="absolute bottom-full left-1/2 -translate-x-1/2 pb-0.5 text-[15px] font-bold">{max}</span>}
-              </div>
+            {days.map((d) => (
+              <div key={d.day} className="flex-1 rounded-t bg-visited" style={{ height: height(d.clicks), minHeight: d.clicks ? 4 : 0 }} />
             ))}
+            {/* Shifted like the tooltip, which says the same number when it is on this bar. */}
+            {picked !== peak && (
+              <span className="absolute bottom-full pb-0.5 text-[15px] font-bold" style={{ left: `${across(peak)}%`, translate: `-${across(peak)}%` }}>{nf.format(max)}</span>
+            )}
           </div>
         </div>
         <div aria-live="polite">
@@ -99,9 +107,9 @@ function Ranking({ title, items }: { title: string; items: LinkStats['sources'] 
           <li key={name}>
             <div className="flex justify-between gap-3">
               <span className="truncate" title={NAMES.get(name) ?? name}>{NAMES.get(name) ?? name}</span>
-              <span className="font-bold">{clicks}</span>
+              <span className="font-bold">{nf.format(clicks)}</span>
             </div>
-            <div aria-hidden="true" className="h-1.5 rounded-full bg-visited" style={{ width: `${(clicks / max) * 100}%` }} />
+            <div aria-hidden="true" className="h-1.5 min-w-1 rounded-full bg-visited" style={{ width: `${(clicks / max) * 100}%` }} />
           </li>
         ))}
       </ul>
@@ -126,6 +134,10 @@ export function Statistics({ link, titleId, load, onBack }: { link: ShortLink; t
   }
   // Once, on opening: `load` is a new function on every poll of the list.
   useEffect(() => void fetchStats(), [])
+
+  const since = stats && Date.parse(link.created_at) < Date.parse(SINCE) && stats.days[0]!.day <= SINCE && (
+    <p className="text-[15px] text-muted">Daily counts began on {dayLabel(SINCE)}. Earlier clicks are only in “All time”.</p>
+  )
 
   return (
     <div className="space-y-6 p-5 sm:p-8">
@@ -154,9 +166,15 @@ export function Statistics({ link, titleId, load, onBack }: { link: ShortLink; t
             <Ranking title="Came from" items={stats.sources} />
             <Ranking title="Devices" items={stats.devices} />
           </div>
-          <p className="text-[15px] text-muted">Days are in UTC. Link previews and bots aren’t counted.</p>
+          {since}
+          <p className="text-[15px] text-muted">Days are in UTC. Known link previews and bots aren’t counted.</p>
         </>
-      ) : <p className="text-muted">Share the link and its clicks show up here, day by day.</p>)}
+      ) : (
+        <>
+          <p className="text-muted">Share the link and its clicks show up here, day by day.</p>
+          {since}
+        </>
+      ))}
       <Button variant="outline" className="h-12 w-full" onClick={onBack}>Back</Button>
     </div>
   )

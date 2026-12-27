@@ -118,7 +118,7 @@ export default function Reference() {
               ['clicks', 'int', 'Total for the 30 days. All time is click_count on the link.'],
               ['days', '{ day, clicks }[]', '30 entries, oldest first, including days with no clicks.'],
               ['sources', '{ name, clicks }[]', 'At most five site names, biggest first, then other with the rest. direct means no usable referring site.'],
-              ['devices', '{ name, clicks }[]', 'phone, tablet or computer, biggest first.'],
+              ['devices', '{ name, clicks }[]', 'phone, tablet or computer, biggest first. Most iPads present themselves as Macs and count as computers.'],
             ]} />
           </Endpoint>
 

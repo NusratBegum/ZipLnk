@@ -67,7 +67,7 @@ flowchart LR
 
 **Sign-in guards your links, not your visitors.** Creating, listing, editing and deleting need a Clerk session token, which the API verifies itself against Clerk's public keys and accepts only from the site's own address. The redirect never touches Clerk, so short links stay fast and keep working if sign-in is down. Someone else's link and a missing link give the same `404`, so nobody can probe for codes.
 
-**Deleted codes are never reused.** Deleting a link erases its destination and owner but keeps the code reserved. A printed QR code can stop working; it can never start pointing at a stranger's page.
+**Deleted codes are never reused.** Deleting a link erases its destination, owner and statistics but keeps the code reserved. A printed QR code can stop working; it can never start pointing at a stranger's page.
 
 **Stopping a link is just an expiry.** There is no separate "paused" state: stopping sets the expiry in the past, and picking a new one starts the link again. The redirect keeps its one condition and the table keeps its columns. The stop is dated a day back, so a phone whose clock runs behind doesn't show a stopped link as working.
 
@@ -94,9 +94,9 @@ flowchart LR
 
 | Suite | Tool | Covers | Count |
 |---|---|---|---|
-| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, account deletion, redirect counting under concurrency, daily statistics, bots, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 95 |
+| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, account deletion, redirect counting under concurrency, daily statistics, bots, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 102 |
 | Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 6 |
-| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, the Privacy page and its no-cookies promise, no console errors, no sideways scroll, touch-target sizes, the statistics step, rate limiting | 67 |
+| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, the Privacy page and its no-cookies promise, no console errors, no sideways scroll, touch-target sizes, the statistics step, rate limiting | 83 |
 
 CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data. Clerk is replaced by a stand-in that signs tokens with a key made for each run; the API verifies them for real.
 

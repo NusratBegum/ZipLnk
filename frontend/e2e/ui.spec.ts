@@ -505,6 +505,132 @@ test('app: a very long site name fits a small phone', async ({ page, request, us
   await expectSheetFits(page)
 })
 
+// Made-up link and numbers: what these check hangs on the day a link was made and the day the window starts.
+const SINCE_NOTE = 'Daily counts began on 27 Dec. Earlier clicks are only in “All time”.'
+const made = (code: string, created_at: string) => ({ long_url: 'https://example.com/mocked', short_code: code, short_url: `${API}/${code}`, click_count: 20000, created_at, expires_at: null })
+
+/** 30 days from `from`, all of the clicks on day `peak`. */
+function statsFrom(from: string, clicks = 0, peak = 29) {
+  const days = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10), clicks: i === peak ? clicks : 0 }))
+  const all = clicks ? [{ name: 'direct', clicks }] : []
+  return { clicks, days, sources: clicks > 1 ? [...all, { name: 'other', clicks: 1 }] : all, devices: all }
+}
+
+/** Serves these links and numbers, and opens the first link's details. */
+async function mockStatistics(page: Page, links: ReturnType<typeof made>[], numbers: ReturnType<typeof statsFrom>) {
+  const headers = { 'Access-Control-Allow-Origin': WEB }
+  await page.route(`${API}/api/v1/links?*`, (route) => route.fulfill({ json: { items: links }, headers }))
+  await page.route(`${API}/api/v1/links/*/stats`, (route) => route.fulfill({ json: numbers, headers }))
+  await page.goto('/app')
+  await openDetails(page, links[0]!.short_code)
+}
+
+async function openDetails(page: Page, code: string) {
+  await page.locator('main li', { hasText: code }).getByRole('button', { name: /^\// }).click()
+}
+
+async function openMocked(page: Page, created: string, numbers: ReturnType<typeof statsFrom>) {
+  await mockStatistics(page, [made('mocked', created)], numbers)
+  await page.getByRole('button', { name: 'Statistics' }).click()
+  return page.getByRole('dialog', { name: 'Statistics /mocked' })
+}
+
+for (const clicks of [0, 3]) {
+  test(`app: a link older than the daily counts says when they began (${clicks} clicks)`, async ({ page }) => {
+    const stats = await openMocked(page, '2026-12-26T23:59:00Z', statsFrom('2026-11-28', clicks))
+    await expect(stats.getByText(SINCE_NOTE)).toBeVisible()
+  })
+}
+
+for (const [name, created, from] of [
+  ['a link made once counting had begun', '2026-12-27T00:00:00Z', '2026-11-28'],
+  ['a window that starts later', '2026-12-01T00:00:00Z', '2026-12-28'],
+] as const) {
+  test(`app: ${name} has no note about when counting began`, async ({ page }) => {
+    const stats = await openMocked(page, created, statsFrom(from, 3))
+    await expect(stats).toContainText('Days are in UTC. Known link previews and bots aren’t counted.')
+    await expect(stats).not.toContainText('Daily counts began')
+  })
+}
+
+test('app: big numbers are written the site’s way and stay inside the chart', async ({ page }) => {
+  for (const peak of [0, 29]) {
+    await page.unrouteAll()
+    const stats = await openMocked(page, '2026-12-27T00:00:00Z', statsFrom('2026-11-28', 11990, peak))
+    const chart = stats.getByRole('img', { name: /Clicks per day/ })
+    const label = chart.getByText('11,990', { exact: true })
+    const [number, box] = [await label.boundingBox(), await chart.boundingBox()]
+    expect(number!.x).toBeGreaterThanOrEqual(box!.x)
+    expect(number!.x + number!.width).toBeLessThanOrEqual(box!.x + box!.width)
+    await expect(stats.getByRole('list', { name: 'Came from' }).getByRole('listitem')).toHaveText(['Direct or unknown11,990', 'Other1'])
+    await expect(stats.getByRole('list', { name: 'Devices' }).getByRole('listitem')).toHaveText(['Direct or unknown11,990'])
+    const sliver = await stats.getByRole('list', { name: 'Came from' }).locator('li [aria-hidden]').last().boundingBox()
+    expect(sliver!.width).toBeGreaterThanOrEqual(4)
+
+    // The tooltip on that bar says the same, so the number steps aside.
+    await chart.focus()
+    await page.keyboard.press(peak ? 'End' : 'Home')
+    await expect(label).toHaveCount(0)
+    await page.keyboard.press(peak ? 'ArrowLeft' : 'ArrowRight')
+    await expect(label).toBeVisible()
+  }
+})
+
+test('app: the chart leaves browser shortcuts alone and forgets a cancelled touch', async ({ page }) => {
+  const stats = await openMocked(page, '2026-12-27T00:00:00Z', statsFrom('2026-11-28', 3))
+  const chart = stats.getByRole('img', { name: /Clicks per day/ })
+  const tooltip = stats.getByTestId('tooltip')
+  await chart.focus()
+  await expect(tooltip).toContainText('3 clicks')
+  for (const held of ['altKey', 'ctrlKey', 'metaKey']) {
+    const swallowed = await chart.evaluate((el, held) => {
+      const press = new KeyboardEvent('keydown', { key: 'ArrowLeft', [held]: true, bubbles: true, cancelable: true })
+      el.dispatchEvent(press)
+      return press.defaultPrevented
+    }, held)
+    expect(swallowed, held).toBe(false)
+  }
+  await expect(tooltip).toContainText('3 clicks')
+  await chart.dispatchEvent('pointercancel')
+  await expect(tooltip).toHaveCount(0)
+})
+
+test.describe('west of Greenwich', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+  test('app: the chart’s dates are still the UTC ones', async ({ page }) => {
+    const stats = await openMocked(page, '2026-12-27T00:00:00Z', statsFrom('2026-11-28', 3))
+    for (const date of ['28 Nov', '27 Dec']) await expect(stats.locator('span', { hasText: new RegExp(`^${date}$`) }).first()).toBeVisible()
+  })
+})
+
+test('app: leaving statistics while they load does not follow you to another link', async ({ page, consoleErrors }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await mockStatistics(page, [made('first', '2026-12-27T00:00:00Z'), made('second', '2026-12-27T00:00:00Z')], statsFrom('2026-11-28', 3))
+  await page.route(`${API}/api/v1/links/first/stats`, async (route) => {
+    await held
+    await route.fulfill({ status: 500, json: {}, headers: { 'Access-Control-Allow-Origin': WEB } })
+  })
+  const first = page.getByRole('dialog', { name: '/first', exact: true })
+  await first.getByRole('button', { name: 'Statistics' }).click()
+  const loading = page.getByRole('dialog', { name: 'Statistics /first' })
+  await expect(loading.getByText('Loading…')).toBeVisible()
+  await loading.getByRole('button', { name: 'Back' }).click()
+  await first.getByRole('button', { name: 'Close' }).click()
+  await openDetails(page, 'second')
+  const second = page.getByRole('dialog', { name: '/second', exact: true })
+  await expect(second).toBeVisible()
+  const late = page.waitForResponse(`${API}/api/v1/links/first/stats`)
+  release()
+  await late
+  await expect(second).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await second.getByRole('button', { name: 'Statistics' }).click()
+  await expect(page.getByRole('dialog', { name: 'Statistics /second' })).toContainText('3 clicks')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(consoleErrors.splice(0).every((e) => e.includes('500'))).toBe(true)
+})
+
 // ---------------- reference + 404 ----------------
 
 test('reference: endpoints, rules and errors are documented', async ({ page }) => {
