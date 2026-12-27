@@ -1,6 +1,6 @@
 # Statistics for each link
 
-Status: draft, waiting for approval. Part 3 of the [accounts plan](2026-12-23-accounts-design.md).
+Status: approved 2026-12-27. Part 3 of the [accounts plan](2026-12-23-accounts-design.md).
 Items marked *(call)* were settled while writing this and can still be changed.
 
 ## Why
