@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ClerkFailed, ClerkProvider, SignIn, UserButton, useAuth } from '@clerk/react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ALIAS_RE, MAX_LINKS, apiDelete, apiLinks, apiShorten, apiUpdate, type LinkChanges, type ShortLink } from '../lib/api'
+import { ALIAS_RE, MAX_LINKS, apiDelete, apiLinks, apiShorten, apiStats, apiUpdate, type LinkChanges, type ShortLink } from '../lib/api'
 import { displayUrl, normalizeUrl, urlProblem } from '../lib/format'
 import { cn } from '../lib/utils'
 import { AlertIcon } from '../components/icons'
@@ -337,6 +337,7 @@ function YourLinks() {
         onClose={() => setOpenCode(null)}
         onSave={onSave}
         onDelete={onDelete}
+        onStats={(code) => apiStats(getToken, code)}
         announce={setAnnouncement}
       />
       <p role="status" aria-atomic="true" className="sr-only">{announcement}</p>

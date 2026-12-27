@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test'
 import { API, WEB } from '../playwright.config'
 import { as, newUser, tokenFor, uid } from './clerk'
 
@@ -386,6 +386,123 @@ test('app: landing CTA hands its URL to the app, "/" focuses the bar', async ({ 
     await page.keyboard.press('/')
     await expect(page.getByLabel('Long URL')).toBeFocused()
   }
+})
+
+// ---------------- statistics ----------------
+
+const PHONE = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'
+const LAPTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'
+
+/** A link of your own, opened on its statistics. `clicks` are [User-Agent, Referer] pairs made first. */
+async function openStatistics(page: Page, request: APIRequestContext, user: string, clicks: Array<[string, string?]> = []) {
+  const made = await request.post(`${API}/api/v1/shorten`, { headers: as(user), data: { long_url: 'https://example.com/counted' } })
+  const { short_code: code, short_url } = await made.json()
+  for (const [agent, referer] of clicks) {
+    const hop = await request.get(short_url, { maxRedirects: 0, headers: { 'User-Agent': agent, ...(referer && { Referer: referer }) } })
+    expect(hop.status()).toBe(302)
+  }
+  await page.goto('/app')
+  await page.locator('main li').getByRole('button', { name: /^\// }).click()
+  const details = page.getByRole('dialog', { name: `/${code}`, exact: true })
+  await details.getByRole('button', { name: 'Statistics' }).click()
+  return { code, details, stats: page.getByRole('dialog', { name: `Statistics /${code}` }) }
+}
+
+const expectSheetFits = async (page: Page) =>
+  expect(await page.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth), 'sideways scroll in the sheet').toBeLessThanOrEqual(0)
+
+test('app: statistics show days, sites and devices', async ({ page, request, user }) => {
+  const phone: [string, string] = [PHONE, 'https://www.linkedin.com/']
+  const { details, stats } = await openStatistics(page, request, user, [phone, phone, phone, [LAPTOP]])
+  await expect(stats.getByRole('heading', { name: /^Statistics/ })).toBeFocused()
+  await expect(stats.locator('p:text-is("Last 30 days") + p')).toHaveText('4 clicks')
+  await expect(stats.getByRole('list', { name: 'Came from' }).getByRole('listitem')).toHaveText(['linkedin.com3', 'Direct or unknown1'])
+  await expect(stats.getByRole('list', { name: 'Devices' }).getByRole('listitem')).toHaveText(['Phone3', 'Computer1'])
+  const rows = stats.getByRole('table').locator('tbody tr')
+  await expect(rows).toHaveCount(30)
+  await expect(rows.last().getByRole('cell')).toHaveText('4')
+
+  // One tab stop; the keys walk the days, and the tooltip stays inside the sheet at both ends.
+  const chart = stats.getByRole('img', { name: /Clicks per day/ })
+  const tooltip = stats.getByTestId('tooltip')
+  const inside = async () => {
+    const [tip, sheet] = [await tooltip.boundingBox(), await stats.boundingBox()]
+    expect(tip!.x).toBeGreaterThanOrEqual(sheet!.x)
+    expect(tip!.x + tip!.width).toBeLessThanOrEqual(sheet!.x + sheet!.width)
+  }
+  await expect(tooltip).toHaveCount(0)
+  await chart.focus()
+  await page.keyboard.press('Home')
+  await expect(tooltip).toContainText('0 clicks')
+  await inside()
+  await page.keyboard.press('End')
+  await expect(tooltip).toContainText('4 clicks')
+  await inside()
+  await page.keyboard.press('ArrowLeft')
+  await expect(tooltip).toContainText('0 clicks')
+  await page.keyboard.press('ArrowRight')
+  await expect(tooltip).toContainText('4 clicks')
+
+  // A tap or the pointer picks the nearest day.
+  await chart.blur()
+  await expect(tooltip).toHaveCount(0)
+  const box = (await chart.boundingBox())!
+  const at = { x: box.width - 2, y: box.height / 2 }
+  if (isMobile(page)) await chart.tap({ position: at })
+  else await chart.hover({ position: at })
+  await expect(tooltip).toContainText('4 clicks')
+
+  await expectTouchTargets(page)
+  await expectNoHorizontalScroll(page)
+  await expectSheetFits(page)
+  await stats.getByRole('button', { name: 'Back' }).click()
+  await expect(details.getByRole('button', { name: 'Statistics' })).toBeFocused()
+  await expectTouchTargets(page)
+})
+
+test('app: a link without clicks says so', async ({ page, request, user }) => {
+  const { stats } = await openStatistics(page, request, user)
+  await expect(stats.getByText('No clicks', { exact: true })).toBeVisible()
+  await expect(stats).toContainText('Share the link and its clicks show up here, day by day.')
+  await expect(stats.getByRole('img')).toHaveCount(0)
+  await expect(stats.getByRole('table')).toHaveCount(0)
+})
+
+test('app: statistics that fail to load can be tried again', async ({ page, request, user, consoleErrors }) => {
+  let failed = false
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(`${API}/api/v1/links/*/stats`, async (route) => {
+    if (failed) return route.continue()
+    failed = true
+    await held
+    await route.fulfill({ status: 500, json: {}, headers: { 'Access-Control-Allow-Origin': WEB } })
+  })
+  const { stats } = await openStatistics(page, request, user, [[LAPTOP]])
+  await expect(stats.getByText('Loading…')).toBeVisible()
+  await expect(stats.getByRole('button', { name: 'Back' })).toBeEnabled()
+  release()
+  await expect(stats.getByRole('alert')).toHaveText('Server error. Try again.')
+  await stats.getByRole('button', { name: 'Try again' }).click()
+  await expect(stats.getByRole('list', { name: 'Devices' })).toContainText('Computer')
+  await expect(stats.getByRole('alert')).toHaveCount(0)
+  await expect(stats.getByRole('heading', { name: /^Statistics/ })).toBeFocused()
+  expect(consoleErrors.splice(0).every((e) => e.includes('500'))).toBe(true)
+})
+
+test('app: a very long site name fits a small phone', async ({ page, request, user }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const host = `${'a'.repeat(41)}.${'b'.repeat(40)}.example`
+  const { details, stats } = await openStatistics(page, request, user, [[PHONE, `https://${host}/`]])
+  await expect(stats.getByTitle(host)).toBeVisible()
+  await expectSheetFits(page)
+  await expectNoHorizontalScroll(page)
+  await stats.getByRole('button', { name: 'Back' }).click()
+  // The three actions share one row at full height.
+  const boxes = await Promise.all(['Statistics', 'Edit link', 'Delete'].map((name) => details.getByRole('button', { name }).boundingBox()))
+  expect(new Set(boxes.map((b) => b!.y)).size).toBe(1)
+  for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(44)
+  await expectSheetFits(page)
 })
 
 // ---------------- reference + 404 ----------------

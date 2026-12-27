@@ -30,6 +30,19 @@ export interface LinkChanges {
   expires_in_days?: number | null
 }
 
+interface NamedClicks {
+  name: string
+  clicks: number
+}
+
+/** The last 30 days, UTC, oldest first. */
+export interface LinkStats {
+  clicks: number
+  days: Array<{ day: string; clicks: number }>
+  sources: NamedClicks[]
+  devices: NamedClicks[]
+}
+
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 export const MAX_LINKS = 500 // the most one GET /links call returns
 export const ALIAS_RE = /^[A-Za-z0-9_-]{3,32}$/
@@ -58,6 +71,10 @@ export async function apiShorten(getToken: GetToken, body: ShortenPayload): Prom
 /** Your links, newest first. */
 export async function apiLinks(getToken: GetToken, limit: number): Promise<ShortLink[]> {
   return ((await (await request(getToken, `/links?limit=${limit}`)).json()) as { items: ShortLink[] }).items
+}
+
+export async function apiStats(getToken: GetToken, code: string): Promise<LinkStats> {
+  return (await (await request(getToken, `/links/${code}/stats`)).json()) as LinkStats
 }
 
 export async function apiUpdate(getToken: GetToken, code: string, changes: LinkChanges): Promise<void> {

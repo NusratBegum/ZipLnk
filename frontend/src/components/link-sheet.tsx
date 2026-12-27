@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import { encode } from 'uqr'
-import type { LinkChanges, ShortLink } from '../lib/api'
+import type { LinkChanges, LinkStats, ShortLink } from '../lib/api'
 import { displayUrl, expiryLabel, isExpired, normalizeUrl, plural, timeLeft, urlProblem } from '../lib/format'
 import { AlertIcon, DownloadIcon, ExternalIcon, XIcon } from './icons'
 import { CopyButton, EXPIRY, ExpiryPicker, ShortUrl, type Expiry } from './link-kit'
+import { Statistics } from './link-stats'
 import { Button } from './ui/button'
 
 /** QR modules as one SVG path. Black on white in both themes: scanners need the contrast. */
@@ -160,15 +161,16 @@ type Props = {
   onClose: () => void
   onSave: (code: string, changes: LinkChanges) => Promise<void>
   onDelete: (code: string) => Promise<void>
+  onStats: (code: string) => Promise<LinkStats>
   announce: (message: string) => void
 }
 
 /** Link details: a centred dialog on desktop, a bottom sheet on phones. Native <dialog> gives focus trap, Esc and focus return. */
-export function LinkSheet({ link, now, copied, onCopy, onClose, onSave, onDelete, announce }: Props) {
+export function LinkSheet({ link, now, copied, onCopy, onClose, onSave, onDelete, onStats, announce }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const qr = useRef<SVGSVGElement>(null)
   const titleId = useId()
-  const [step, setStep] = useState<'details' | 'edit' | 'edited' | 'confirm' | 'kept'>('details')
+  const [step, setStep] = useState<'details' | 'stats' | 'viewed' | 'edit' | 'edited' | 'confirm' | 'kept'>('details')
   const last = useRef(link) // keep the content on screen while the dialog fades out
   if (link) last.current = link
   const shown = link ?? last.current
@@ -193,7 +195,8 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onSave, onDelete
     >
       {shown && step === 'confirm' && <ConfirmDelete code={shown.short_code} titleId={titleId} onKeep={() => setStep('kept')} onDelete={onDelete} />}
       {shown && step === 'edit' && <EditLink link={shown} now={now} titleId={titleId} onDone={() => setStep('edited')} onSave={onSave} />}
-      {shown && step !== 'confirm' && step !== 'edit' && (
+      {shown && step === 'stats' && <Statistics link={shown} titleId={titleId} load={onStats} onBack={() => setStep('viewed')} />}
+      {shown && step !== 'confirm' && step !== 'edit' && step !== 'stats' && (
         <div className="space-y-6 p-5 sm:p-8">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -247,10 +250,11 @@ export function LinkSheet({ link, now, copied, onCopy, onClose, onSave, onDelete
             </Button>
           </div>
 
-          {/* Coming back from either step puts the focus where it was. */}
-          <div className="grid grid-cols-2 gap-2 border-t border-line pt-5">
-            <Button autoFocus={step === 'edited'} variant="outline" className="px-3" onClick={() => setStep('edit')}>Edit link</Button>
-            <Button autoFocus={step === 'kept'} variant="ghost" className="px-3 text-error hover:bg-bg" onClick={() => setStep('confirm')}>Delete</Button>
+          {/* Coming back from a step puts the focus where it was. */}
+          <div className="grid grid-cols-3 gap-2 border-t border-line pt-5">
+            <Button autoFocus={step === 'viewed'} variant="outline" className="px-1" onClick={() => setStep('stats')}>Statistics</Button>
+            <Button autoFocus={step === 'edited'} variant="outline" className="px-1" onClick={() => setStep('edit')}>Edit link</Button>
+            <Button autoFocus={step === 'kept'} variant="ghost" className="px-1 text-error hover:bg-bg" onClick={() => setStep('confirm')}>Delete</Button>
           </div>
         </div>
       )}
