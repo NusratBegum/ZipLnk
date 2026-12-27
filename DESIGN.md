@@ -1,7 +1,7 @@
 # Design
 
 **Link colours** (approved Dec 2026). Token source of truth: `frontend/src/index.css`.
-Figma, page "v4 — Link colours": https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=38-20 (Home, app and phone frames; light and dark app). Account screens: [node 43:111](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=43-111). Editing and stopping a link: [node 47:487](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487). Privacy: [node 50:216](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=50-216). Older pages in the file show the previous look.
+Figma, page "v4 — Link colours": https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=38-20 (Home, app and phone frames; light and dark app). Account screens: [node 43:111](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=43-111). Editing and stopping a link: [node 47:487](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=47-487). Privacy: [node 50:216](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=50-216). Statistics: [node 52:216](https://www.figma.com/design/RWoGJVO8QnRVsqawHCNlan?node-id=52-216). Older pages in the file show the previous look.
 
 ## The idea
 A browser already has colours for links: blue before you click, purple after. ZipLnk counts clicks, so those two colours are the brand and they mean something. A short link is blue until its first click, then purple. Yellow is the short link itself.
@@ -15,7 +15,7 @@ The logo is a Z that ends in an arrow, and the main layout is the same Z: the lo
 | `surface` | `#FFFFFF` | `#16133D` | lists, tables, inputs, the details sheet |
 | `ink` / `muted` | see `index.css` | see `index.css` | text |
 | `link` | `#0000EE` | lighter blue | unclicked links, primary buttons, the logo on the page |
-| `visited` | `#551A8B` | lighter purple | links with at least one click |
+| `visited` | `#551A8B` | lighter purple | links with at least one click, statistics bars |
 | `error` | red | light red | error text and borders only |
 | `night` | `#0A0833` | `#05031A` | code panels, footer |
 

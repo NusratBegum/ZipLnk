@@ -3,11 +3,11 @@ import { Footer, GITHUB_URL, Navbar, PAGE } from '../components/site'
 import { Button } from '../components/ui/button'
 
 // Every line here is a promise. When stored data, cookies or a host changes, change this page and its date too.
-const UPDATED = '24 December 2026'
+const UPDATED = '27 December 2026'
 const KEPT: Array<[what: string, where: string, details: string]> = [
   ['Your account', 'Clerk', 'Your email address, and the basic profile Google shares if you sign in with Google. Also the devices you sign in on, with their IP address and rough location.'],
   ['Your links', 'ZipLnk’s database', 'Where each link goes, its short code, and when it was made and expires.'],
-  ['Clicks', 'ZipLnk’s database', 'One number per link.'],
+  ['Clicks', 'ZipLnk’s database', 'Daily totals for each link: how many, which site they came from, and phone, tablet or computer.'],
   ['Sign-in cookies', 'Your browser', 'Set by Clerk, on the app page only. They keep you signed in and keep bots out.'],
   ['Light or dark', 'Your browser', 'Saved only if you press the switch.'],
 ]
@@ -48,7 +48,7 @@ export default function Privacy() {
           </Part>
 
           <Part title="When someone opens your link">
-            <p>ZipLnk adds one to the link’s count and sends them on. It doesn’t save who they are, where they are or what device they use.</p>
+            <p>ZipLnk adds one to that day’s total for the link, along with the site they came from and whether they used a phone, tablet or computer. It doesn’t save who they are, where they are or the time they clicked.</p>
           </Part>
 
           <Part title="Who can see it">
@@ -57,7 +57,7 @@ export default function Privacy() {
           </Part>
 
           <Part title="Deleting it">
-            <p>One link: open it in the app and choose Delete. Its destination is erased, and it stops working right away.</p>
+            <p>One link: open it in the app and choose Delete. Its destination and statistics are erased, and it stops working right away.</p>
             <p>Everything: in the app, press the round button at the top, then Manage account, Security and Delete account. Your account and all your links are deleted, and links you’ve shared stop working.</p>
             <p>The short code, its click count and its dates stay behind, with nothing tying them to you. That way nobody can take over a link you once shared.</p>
             <Button asChild><a href="/app">Open app</a></Button>

@@ -511,8 +511,8 @@ test('reference: endpoints, rules and errors are documented', async ({ page }) =
   await page.goto('/reference')
   await expect(page.getByRole('heading', { level: 1, name: 'API reference' })).toBeVisible()
   await expectNothingHidden(page)
-  for (const name of ['Sign-in and keys', 'POST /api/v1/shorten', 'GET /api/v1/links', 'PATCH /api/v1/links/{short_code}', 'DELETE /api/v1/links/{short_code}', 'GET /{short_code}', 'Errors']) {
-    await expect(page.getByRole('heading', { level: 2, name: new RegExp(name.replace(/[{}/]/g, '\\$&')) })).toBeVisible()
+  for (const name of ['Sign-in and keys', 'POST /api/v1/shorten', 'GET /api/v1/links', 'GET /api/v1/links/{short_code}/stats', 'PATCH /api/v1/links/{short_code}', 'DELETE /api/v1/links/{short_code}', 'GET /{short_code}', 'Errors']) {
+    await expect(page.getByRole('heading', { level: 2, name: new RegExp(`${name.replace(/[{}/]/g, '\\$&')}$`) })).toBeVisible()
   }
   for (const status of ['401', '429']) await expect(page.getByRole('cell', { name: status })).toBeVisible()
   if (!isMobile(page)) {
@@ -538,6 +538,7 @@ test.describe('a newcomer', () => {
     for (const name of ['What is kept', 'When someone opens your link', 'Who can see it', 'Deleting it', 'Questions']) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeVisible()
     }
+    await expect(page.locator('dl > div', { has: page.getByText('Clicks', { exact: true }) })).toContainText('phone, tablet or computer')
     await expect(page.getByRole('main').getByRole('link', { name: 'Open app' })).toHaveAttribute('href', '/app')
     await expect(page.getByRole('link', { name: 'Open an issue' })).toHaveAttribute('href', /github\.com\/NusratBegum\/ZipLnk\/issues$/)
     await expectNothingHidden(page)

@@ -8,6 +8,7 @@ const SECTIONS: Array<[string, string]> = [
   ['auth', 'Sign-in and keys'],
   ['shorten', 'POST /shorten'],
   ['links', 'GET /links'],
+  ['stats', 'GET /stats'],
   ['edit', 'PATCH /links'],
   ['delete', 'DELETE /links'],
   ['redirect', 'GET /{short_code}'],
@@ -109,6 +110,18 @@ export default function Reference() {
             ]} />
           </Endpoint>
 
+          <Endpoint id="stats" method="GET" path="/api/v1/links/{short_code}/stats">
+            <p className="max-w-[68ch] text-lg leading-normal">
+              One link’s clicks over the last 30 days, today included. Days are in UTC. Link previews and bots that say what they are aren’t counted. Answers 200, or 404 when the link isn’t yours or doesn’t exist.
+            </p>
+            <DocTable head={['field', 'type', 'rules']} rows={[
+              ['clicks', 'int', 'Total for the 30 days. All time is click_count on the link.'],
+              ['days', '{ day, clicks }[]', '30 entries, oldest first, including days with no clicks.'],
+              ['sources', '{ name, clicks }[]', 'At most five site names, biggest first, then other with the rest. direct means no usable referring site.'],
+              ['devices', '{ name, clicks }[]', 'phone, tablet or computer, biggest first.'],
+            ]} />
+          </Endpoint>
+
           <Endpoint id="edit" method="PATCH" path="/api/v1/links/{short_code}">
             <p className="max-w-[68ch] text-lg leading-normal">
               Change where a link goes or when it expires. Only the fields you send change; the code and its clicks stay. Answers 200 with the link, or 404 when it isn’t yours or doesn’t exist.
@@ -127,7 +140,7 @@ export default function Reference() {
 
           <Endpoint id="redirect" method="GET" path="/{short_code}">
             <p className="max-w-[68ch] text-lg leading-normal">
-              The redirect. One indexed UPDATE … RETURNING counts the click and fetches the destination, then answers 302 Found with Cache-Control: no-store so the next click is counted too.
+              The redirect. One indexed UPDATE … RETURNING counts the click and fetches the destination, then answers 302 Found with Cache-Control: no-store so the next click is counted too. The same transaction adds it to the day’s total. Link previews and bots are sent on without being counted.
             </p>
             <DocTable head={['status', 'when', 'body']} rows={[
               ['302', 'found', 'Location: <long_url>'],

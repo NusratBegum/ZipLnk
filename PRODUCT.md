@@ -24,6 +24,8 @@ No clutter: one input, an optional custom alias, and a private list of your link
 - Optional expiry in days (API supports it; UI may omit).
 - Sign-in (Clerk: Google or an email code) is required to create, list, edit or delete links. Opening a short link never needs an account.
 - An owner can change where a link goes and when it expires, or stop it and start it again; the code, QR and clicks stay.
+- An owner sees a link's clicks per day, the sites they came from and phone / tablet / computer, for the last 30 days. Link previews and bots aren't counted.
+- Never stored or logged: IP address, country, browser name, full address of the previous page, time of a click.
 - Deleting a link stops it for everyone, and its code is never reused. Deleting an account does this to all its links.
 - A Privacy page says what is kept, where, and how to delete it. No ads, no trackers, no cookie banner. Any new stored data, cookie or host must be added there.
 

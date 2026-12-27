@@ -16,6 +16,7 @@
 
 - **Shorten** any http(s) URL into a random 6-character code, or pick your own alias.
 - **Watch clicks arrive live:** the dashboard refreshes counts every 5 seconds while the tab is open.
+- **See where clicks come from:** clicks per day for the last 30 days, the top sites that sent them, and phone, tablet or computer.
 - **Share anywhere:** copy in one tap, or download a print-ready QR code.
 - **Set an expiry** (1, 7 or 30 days); expired links stop redirecting.
 - **Change your mind:** send a link somewhere else, or stop it and start it again. The short link and its QR code stay the same.
@@ -38,7 +39,7 @@ flowchart LR
   U -- "create, list, edit, delete links<br/>with a session token" --> A["FastAPI on FastAPI Cloud<br/>async SQLModel"]
   U -- "GET /code" --> A
   A -- "302 Location" --> U
-  A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls table, RLS on")]
+  A -- "asyncpg through Supabase's pooler<br/>least-privilege role" --> D[("Supabase Postgres<br/>urls and link_clicks tables, RLS on")]
   A -. "public keys to check tokens" .-> C
   C -. "account deleted" .-> A
   G["GitHub Actions"] -. "CI on every push" .-> A
@@ -56,7 +57,9 @@ flowchart LR
 
 ## Engineering decisions
 
-**One query per redirect.** A click runs `UPDATE urls SET click_count = click_count + 1 WHERE short_code = ? AND not expired RETURNING long_url`. One indexed round trip both counts the click and finds the destination, and the in-SQL increment never loses a click under concurrency (an e2e test fires 20 clicks at once and expects exactly 21).
+**One short transaction per redirect.** A click runs `UPDATE urls SET click_count = click_count + 1 WHERE short_code = ? AND not expired RETURNING id, long_url`, then adds one to the day's total and commits both together. One indexed update both counts the click and finds the destination, and the in-SQL increment never loses a click under concurrency (an e2e test fires 20 clicks at once and expects exactly 21).
+
+**Daily totals, not a row per click.** Statistics are one row per link, day, site and kind of device, with a count. The table stays small and quick to read, and there is nothing about a visitor to protect: no IP address, no time of day, no full address of the previous page. The price is that it can't answer a question nobody planned for, such as which hour is busiest or how many different people clicked. A link records at most 100 sites a day and counts the rest as `other`, so made-up site names can't fill the database. Link previews and bots are recognised by the name they give themselves and aren't counted; one that pretends to be a browser is.
 
 **302, not 301.** Browsers cache a 301 and skip the server next time, so repeat clicks would go uncounted. Every redirect is a 302 with `Cache-Control: no-store`.
 
@@ -70,7 +73,7 @@ flowchart LR
 
 **Deleting an account deletes its links, on Clerk's word only.** Clerk announces a deleted account to `POST /webhooks/clerk`. Anyone could post there, so the message is treated as a hint: the API asks Clerk whether the account is really gone, and only a clear "no such user" erases anything. A forged message, an outage or a wrong key deletes nothing, there is no signing secret to manage, and Clerk retries until it gets a yes.
 
-**Least privilege in production.** The API connects as `ziplnk_api`, a login that can only read, insert and update the `urls` table, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
+**Least privilege in production.** The API connects as `ziplnk_api`, a login that can read, insert and update the `urls` and `link_clicks` tables and delete only from `link_clicks`, and Supabase's public Data API is locked out by row-level security. Its password was generated without being printed and stored only as a deploy secret; Postgres received just its SCRAM hash.
 
 **Abuse limits.** Creates are rate-limited per account (sliding window, 30 a minute, `429` with `Retry-After`). URLs are validated at the boundary: http(s) only, at most 2048 characters, no whitespace or control characters, no links back to ZipLnk, and reserved words can't be aliases. The app checks the basics before sending, so common mistakes get a plain-language message without a round trip.
 
@@ -91,9 +94,9 @@ flowchart LR
 
 | Suite | Tool | Covers | Count |
 |---|---|---|---|
-| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, account deletion, redirect counting under concurrency, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 56 |
+| API and data layer | PyTest | sign-in checks, ownership, editing, deleting, account deletion, redirect counting under concurrency, daily statistics, bots, collisions and retry, expiry, validation, rate limiter, hosted-Postgres URL handling | 95 |
 | Frontend logic | Vitest | URL normalising and checking, formatting, expiry labels, error messages | 6 |
-| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, the Privacy page and its no-cookies promise, no console errors, no sideways scroll, touch-target sizes, rate limiting | 58 |
+| End to end | Playwright, real Chromium | API contract, CORS and ownership rules, every page on desktop (1440×900) and a phone (Pixel 7), the full shorten → copy → live click flow, sign-in and expired sessions, QR download, editing, stopping and restarting a link, deleting with a confirmation, the Privacy page and its no-cookies promise, no console errors, no sideways scroll, touch-target sizes, the statistics step, rate limiting | 67 |
 
 CI runs all three on every push ([workflow](.github/workflows/ci.yml)). Playwright starts its own API on a fresh SQLite file and its own Vite server, so it never touches production data. Clerk is replaced by a stand-in that signs tokens with a key made for each run; the API verifies them for real.
 
@@ -133,16 +136,17 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 |---|---|---|
 | `POST` | `/api/v1/shorten` | Body `{long_url, custom_alias?, expires_in_days?}` → `201` with the link. `409` alias taken, `422` invalid input, `429` over the per-account limit (`Retry-After` header). |
 | `GET` | `/api/v1/links?limit=100&offset=0` | Your links with their click counts, newest first. |
+| `GET` | `/api/v1/links/{short_code}/stats` | The last 30 days (UTC): `{clicks, days, sources, devices}`. `404` if it isn't yours or doesn't exist. |
 | `PATCH` | `/api/v1/links/{short_code}` | Body `{long_url?, expires_in_days?}` → `200` with the link. Only what you send changes; `0` days stops the link, `null` means it never expires. `404` if it isn't yours or doesn't exist. |
 | `DELETE` | `/api/v1/links/{short_code}` | `204`. The link stops working for everyone and its code is never reused. `404` if it isn't yours or doesn't exist. |
-| `GET` | `/{short_code}` | `302` to the long URL and counts the click. Unknown or expired: browsers go to the site's not-found page, API clients get a JSON `404`. |
+| `GET` | `/{short_code}` | `302` to the long URL and counts the click (not for link previews and bots). Unknown or expired: browsers go to the site's not-found page, API clients get a JSON `404`. |
 | `GET` | `/health` | Liveness check. |
 
 ## Deploy
 
 - **Site → Vercel** (project `ziplnk`, root `frontend/`). Every push to the production branch deploys. `VITE_API_URL` and `VITE_CLERK_PUBLISHABLE_KEY` are baked in at build time; `vercel.json` sends every path to `index.html` so deep links load.
 - **API → FastAPI Cloud** (app `ziplnk`): `cd backend && uv run fastapi cloud deploy`. Settings: `BASE_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `DATABASE_URL` (Supabase's session pooler, no credentials in it), `DATABASE_USER` / `DATABASE_PASSWORD` (secret) for the `ziplnk_api` login, and `CLERK_SECRET_KEY` (secret). In Clerk, add a webhook endpoint `<api>/webhooks/clerk` for the `user.deleted` event only.
-- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/). Later changes: [`supabase/migrations/`](supabase/migrations/).
+- **Database → Supabase** (project `ziplnk`, us-east-1). Schema, role and RLS: [`backend/supabase/`](backend/supabase/). Later changes: [`supabase/migrations/`](supabase/migrations/). Daily totals live in `link_clicks`, added by `20261227000000_link_clicks.sql`; run it before deploying an API that counts them.
 
 ## Project layout
 
@@ -150,16 +154,17 @@ Everything under `/api/v1` needs `Authorization: Bearer <token>`: a session toke
 backend/app/
   routes.py      HTTP only: status codes, error mapping, rate-limit dependency
   auth.py        Who is calling: Clerk session token or API key to a user id; is an account gone
-  crud.py        Every query: create (collision retry), resolve-and-count, list, edit, delete
+  crud.py        Every query: create (collision retry), resolve-and-count, daily totals, list, edit, delete
   schemas.py     Request/response models and input validation
-  models.py      The urls table (unique short_code, owner)
+  models.py      The urls table (unique short_code, owner) and link_clicks (daily totals)
+  visitor.py     Bot or not, kind of device, sending site: all that is read about a visitor
   database.py    Async engine (SQLite or hosted Postgres), sessions
   ratelimit.py   Per-account sliding-window limiter
   config.py      Settings from the environment
   main.py        App factory: CORS, error handlers, lifespan, routers
 frontend/src/
   pages/         Home (landing), Dashboard (the app), Reference, Privacy, NotFound
-  components/    link-kit (rows, live counts, copy), link-sheet (details, QR, edit, delete), site chrome, shadcn/ui
+  components/    link-kit (rows, live counts, copy), link-sheet (details, QR, edit, delete), link-stats (chart and rankings), site chrome, shadcn/ui
   lib/           API client and types, formatting, theme
 frontend/e2e/    Playwright suites: api, desktop, mobile, rate-limit
 ```
@@ -177,7 +182,6 @@ One FastAPI process won't do that, but nothing in the design blocks it:
 
 ## Roadmap
 
-- **Per-link analytics:** clicks over time, referrers, devices and countries.
 - **A short custom domain.** Today's links are longer than they should be.
 - **Redis** for the rate limiter and a redirect cache.
 - **Alembic migrations.**
