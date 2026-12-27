@@ -1,7 +1,7 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -14,11 +14,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app import auth, crud, routes
+from app import auth, crud, routes, visitor
 from app.config import Settings, get_settings
 from app.database import build_engine, get_session, init_db
 from app.main import app
-from app.models import utcnow
+from app.models import LinkClicks, utcnow
 from app.ratelimit import SlidingWindowLimiter
 
 SITE = "http://localhost:5173"
@@ -84,6 +84,7 @@ async def test_concurrent_clicks_are_not_lost(client: AsyncClient) -> None:
     code = (await client.post("/api/v1/shorten", json={"long_url": "https://example.com"})).json()["short_code"]
     await asyncio.gather(*(client.get(f"/{code}") for _ in range(20)))
     assert (await client.get("/api/v1/links")).json()["items"][0]["click_count"] == 20
+    assert (await stats(client, code))["clicks"] == 20
 
 
 async def test_custom_alias_conflict_returns_409(client: AsyncClient) -> None:
@@ -200,7 +201,8 @@ async def test_creation_limit_counts_per_account(client: AsyncClient, monkeypatc
 async def test_links_need_a_valid_sign_in(client: AsyncClient, headers: dict[str, str]) -> None:
     code = await shorten(client, "user_ana")
     link = f"/api/v1/links/{code}"
-    for method, path in [("POST", "/api/v1/shorten"), ("GET", "/api/v1/links"), ("PATCH", link), ("DELETE", link)]:
+    private = [("POST", "/api/v1/shorten"), ("GET", "/api/v1/links"), ("GET", f"{link}/stats")]
+    for method, path in [*private, ("PATCH", link), ("DELETE", link)]:
         r = await client.request(method, path, headers=headers, json={"long_url": "https://example.com"})
         assert (r.status_code, r.headers["www-authenticate"]) == (401, "Bearer"), f"{method} {path}"
     assert (await client.get(f"/{code}", headers=headers)).status_code == 302  # clicking never needs an account
@@ -418,3 +420,173 @@ async def test_database_credentials_override_keeps_host() -> None:
     engine = build_engine("postgresql://postgres.ref:wrong@pooler.example:5432/postgres", user="ziplnk_app.ref", password="s3cret")
     assert (engine.url.username, engine.url.password, engine.url.host) == ("ziplnk_app.ref", "s3cret", "pooler.example")
     await engine.dispose()
+
+
+PHONE = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36"
+TABLET = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 Chrome/140.0 Safari/537.36"
+LAPTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"
+
+
+@pytest.mark.parametrize(
+    ("agent", "kind"),
+    [
+        (PHONE, "phone"),
+        (TABLET, "tablet"),
+        (LAPTOP, "computer"),
+        ("", "computer"),
+        ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Instagram 350.0", "phone"),
+        ("Mozilla/5.0 (iPad; CPU OS 12_2 like Mac OS X) Mobile/15E148", "tablet"),
+        ("Mozilla/5.0 (Linux; Android 9; CUBOT_X19) AppleWebKit/537.36 Mobile Safari/537.36", "phone"),
+    ],
+)
+def test_people_are_counted_by_device(agent: str, kind: str) -> None:
+    assert not visitor.is_bot(agent)
+    assert visitor.device(agent) == kind
+
+
+BOTS = [
+    "WhatsApp/2.23.20.0 A",
+    "facebookexternalhit/1.1 Facebot Twitterbot/1.0",
+    "TelegramBot (like TwitterBot)",
+    "Slackbot-LinkExpanding 1.0",
+    "Slack-ImgProxy 0.19",
+    "LinkedInBot/1.0",
+    "SkypeUriPreview Preview/0.5",
+    "Mozilla/5.0 (compatible; Googlebot/2.1)",
+    "meta-externalagent/1.1",
+]
+
+
+@pytest.mark.parametrize("agent", BOTS)
+def test_previews_and_bots_are_recognised(agent: str) -> None:
+    assert visitor.is_bot(agent)
+
+
+@pytest.mark.parametrize(
+    ("referer", "site"),
+    [
+        ("https://www.linkedin.com/feed/?x=1", "linkedin.com"),
+        ("https://l.instagram.com/?u=1", "instagram.com"),
+        ("https://t.co/abc", "x.com"),
+        ("https://lnkd.in/abc", "linkedin.com"),
+        ("https://News.Example.co.uk/a", "news.example.co.uk"),
+        ("android-app://com.google.android.gm/", "com.google.android.gm"),
+        ("https://m.me/x", "m.me"),
+        ("", "direct"),
+        ("about:blank", "direct"),
+        ("http://[", "direct"),
+        ("http://localhost:3000/", "direct"),
+        ("https://" + "a" * 5000 + ".com/", "direct"),
+        ("https://exa<b>mple.com/", "direct"),
+        ("ftp://example.com/", "direct"),
+        ("http://192.168.1.20/", "direct"),  # an address, not a site name
+    ],
+)
+def test_only_the_site_name_is_kept(referer: str, site: str) -> None:
+    assert visitor.source(referer) == site
+
+
+async def stats(client: AsyncClient, code: str, user: str = "user_ana") -> dict:
+    r = await client.get(f"/api/v1/links/{code}/stats", headers=as_user(user))
+    assert r.status_code == 200
+    return r.json()
+
+
+async def visit(client: AsyncClient, code: str, agent: str = LAPTOP, referer: str = "") -> httpx.Response:
+    return await client.get(f"/{code}", headers={"User-Agent": agent, "Referer": referer})
+
+
+def tallies(rows: list[dict]) -> list[tuple[str, int]]:
+    return [(row["name"], row["clicks"]) for row in rows]
+
+
+async def test_statistics_count_day_site_and_device(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    for _ in range(2):
+        await visit(client, code, PHONE, "https://www.linkedin.com/feed/")
+    await visit(client, code, LAPTOP)
+
+    body = await stats(client, code)
+    today = utcnow().date()
+    assert body["clicks"] == 3
+    assert [d["day"] for d in body["days"]] == [str(today - timedelta(days=n)) for n in range(29, -1, -1)]
+    assert [d["clicks"] for d in body["days"]] == [0] * 29 + [3]
+    assert tallies(body["sources"]) == [("linkedin.com", 2), ("direct", 1)]
+    assert tallies(body["devices"]) == [("phone", 2), ("computer", 1)]
+    assert (await client.get("/api/v1/links")).json()["items"][0]["click_count"] == 3
+
+
+async def test_previews_and_bots_are_sent_on_but_not_counted(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana", "https://example.com/there")
+    for agent in BOTS:
+        hop = await visit(client, code, agent)
+        assert (hop.status_code, hop.headers["location"]) == (302, "https://example.com/there"), agent
+    assert (await client.get("/api/v1/links")).json()["items"][0]["click_count"] == 0
+    assert (await stats(client, code))["clicks"] == 0
+    await edit(client, code, {"expires_in_days": 0})
+    assert (await visit(client, code, BOTS[0])).status_code == 404
+    assert (await visit(client, "zzzzzz", BOTS[0])).status_code == 404
+
+
+async def test_a_nonsense_referer_never_breaks_a_redirect(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    for referer in ("http://[", "x" * 5000):
+        assert (await visit(client, code, referer=referer)).status_code == 302
+    assert tallies((await stats(client, code))["sources"]) == [("direct", 2)]
+
+
+async def test_made_up_sites_are_capped(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(crud, "MAX_SOURCES", 2)
+    code = await shorten(client, "user_ana")
+    for site in ("a", "b", "c", "d", "a"):
+        await visit(client, code, referer=f"https://{site}.com/")
+    assert tallies((await stats(client, code))["sources"]) == [("a.com", 2), ("b.com", 1), ("other", 2)]
+
+
+async def test_only_the_five_biggest_sites_are_named(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    for clicks, site in enumerate("gfedcba", start=1):
+        for _ in range(clicks):
+            await visit(client, code, referer=f"https://{site}.com/")
+    expected = [("a.com", 7), ("b.com", 6), ("c.com", 5), ("d.com", 4), ("e.com", 3), ("other", 3)]
+    assert tallies((await stats(client, code))["sources"]) == expected
+
+
+async def test_only_the_last_30_days_are_shown(
+    client: AsyncClient, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    code = await shorten(client, "user_ana")
+    today: date = utcnow().date()
+    async with sessionmaker() as s:
+        url_id = (await s.execute(text("SELECT id FROM urls"))).scalar_one()
+        for age, clicks in ((29, 4), (30, 9)):
+            day = today - timedelta(days=age)
+            s.add(LinkClicks(url_id=url_id, day=day, source="direct", device="phone", clicks=clicks))
+        await s.commit()
+    body = await stats(client, code)
+    assert (body["clicks"], body["days"][0]["clicks"]) == (4, 4)
+
+
+async def test_statistics_are_private(client: AsyncClient) -> None:
+    code = await shorten(client, "user_ana")
+    theirs = await client.get(f"/api/v1/links/{code}/stats", headers=as_user("user_bo"))
+    unknown = await client.get("/api/v1/links/zzzzzz/stats", headers=as_user("user_bo"))
+    assert (theirs.status_code, theirs.json()) == (unknown.status_code, unknown.json()) == (404, {"detail": "Link not found"})
+
+
+async def test_deleting_removes_statistics(
+    client: AsyncClient, sessionmaker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def rows() -> int:
+        async with sessionmaker() as s:
+            return (await s.execute(text("SELECT count(*) FROM link_clicks"))).scalar_one()
+
+    ana = [await shorten(client, "user_ana") for _ in range(3)]
+    for code in [*ana, await shorten(client, "user_bo")]:
+        await visit(client, code)
+    assert await rows() == 4
+    assert (await client.delete(f"/api/v1/links/{ana[0]}")).status_code == 204
+    assert await rows() == 3
+    clerk_answers(monkeypatch, NO_SUCH_USER)
+    assert (await client.post("/webhooks/clerk", json=account_event("user_ana"))).status_code == 204
+    assert await rows() == 1  # someone else's stays

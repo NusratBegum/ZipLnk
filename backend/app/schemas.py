@@ -1,7 +1,7 @@
 """Request/response contracts. All untrusted input is validated here, before it reaches the DB."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, AnyHttpUrl, BaseModel, BeforeValidator, ConfigDict, Field, field_validator
@@ -79,6 +79,25 @@ class URLResponse(BaseModel):
 
 class LinksResponse(BaseModel):
     items: list[URLResponse]
+
+
+class DayClicks(BaseModel):
+    day: date
+    clicks: int
+
+
+class NamedClicks(BaseModel):
+    name: str
+    clicks: int
+
+
+class StatsResponse(BaseModel):
+    """The last 30 days (UTC), oldest first."""
+
+    clicks: int
+    days: list[DayClicks]
+    sources: list[NamedClicks]
+    devices: list[NamedClicks]
 
 
 class ClerkEvent(BaseModel):

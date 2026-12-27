@@ -3,17 +3,19 @@
 import secrets
 import string
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, or_, update
+from sqlalchemy import ColumnElement, String, bindparam, case, delete, distinct, func, literal, or_, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
-from app.models import URL, utcnow
+from app.models import URL, LinkClicks, utcnow
 
 BASE62_ALPHABET = string.digits + string.ascii_letters
+MAX_SOURCES = 100  # sites per link per day, so made-up referers can't fill the database
 
 
 class AliasTakenError(Exception):
@@ -63,7 +65,24 @@ async def create_url(
     raise CodeSpaceExhaustedError(f"No free code after {max_attempts} attempts")
 
 
-async def resolve_and_count(session: AsyncSession, short_code: str, now: datetime | None = None) -> str | None:
+def _working(short_code: str, now: datetime) -> tuple[ColumnElement[bool], ...]:
+    """The link with this code, unless it has expired."""
+    return col(URL.short_code) == short_code, or_(col(URL.expires_at).is_(None), col(URL.expires_at) > now)
+
+
+async def resolve(session: AsyncSession, short_code: str, now: datetime | None = None) -> str | None:
+    """Where a code leads, without counting. None when the code is unknown or expired."""
+    stmt = select(col(URL.long_url)).where(*_working(short_code, now or utcnow()))
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def resolve_and_count(
+    session: AsyncSession,
+    short_code: str,
+    source: str = "direct",
+    device: str = "computer",
+    now: datetime | None = None,
+) -> str | None:
     """Hot path for redirects: one indexed UPDATE ... RETURNING both counts the click and fetches the target.
 
     The increment happens in SQL (click_count + 1), so concurrent clicks never lose updates.
@@ -72,15 +91,52 @@ async def resolve_and_count(session: AsyncSession, short_code: str, now: datetim
     now = now or utcnow()
     stmt = (
         update(URL)
-        .where(col(URL.short_code) == short_code)
-        .where(or_(col(URL.expires_at).is_(None), col(URL.expires_at) > now))
+        .where(*_working(short_code, now))
         .values(click_count=col(URL.click_count) + 1)
-        .returning(col(URL.long_url))
+        .returning(col(URL.id), col(URL.long_url))
         .execution_options(synchronize_session=False)  # skip ORM identity-map sync on the hot path
     )
-    long_url = (await session.execute(stmt)).scalar_one_or_none()
+    link = (await session.execute(stmt)).one_or_none()
+    if link:
+        await _count_day(session, link.id, now.date(), source, device)
     await session.commit()
-    return long_url
+    return link.long_url if link else None
+
+
+async def _count_day(session: AsyncSession, url_id: int, day: date, source: str, device: str) -> None:
+    """Add one to the day's total, in the caller's transaction."""
+    # Other sites this link already has today. "other" itself doesn't use up a place.
+    taken = (
+        select(func.count(distinct(col(LinkClicks.source))))
+        .where(col(LinkClicks.url_id) == url_id, col(LinkClicks.day) == day)
+        .where(col(LinkClicks.source).not_in([source, "other"]))
+        .scalar_subquery()
+    )
+    insert = postgresql.insert if session.get_bind().dialect.name == "postgresql" else sqlite.insert
+    stmt = insert(LinkClicks).values(
+        url_id=url_id,
+        day=day,
+        source=case((taken < MAX_SOURCES, literal(source, String(100))), else_="other"),
+        device=device,
+        clicks=1,
+    )
+    await session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["url_id", "day", "source", "device"], set_={"clicks": col(LinkClicks.clicks) + 1}
+        )
+    )
+
+
+async def clicks_since(
+    session: AsyncSession, short_code: str, owner_id: str, since: date
+) -> Sequence[LinkClicks] | None:
+    """A link's daily totals from a day on. None when the owner has no such link."""
+    stmt = select(col(URL.id)).where(col(URL.short_code) == short_code, col(URL.owner_id) == owner_id)
+    url_id = (await session.execute(stmt)).scalar_one_or_none()
+    if url_id is None:
+        return None
+    totals = select(LinkClicks).where(col(LinkClicks.url_id) == url_id, col(LinkClicks.day) >= since)
+    return (await session.execute(totals)).scalars().all()
 
 
 async def list_urls(session: AsyncSession, owner_id: str, limit: int = 100, offset: int = 0) -> Sequence[URL]:
@@ -124,6 +180,9 @@ async def _retire(session: AsyncSession, *which: ColumnElement[bool]) -> int:
     """
     stmt = update(URL).where(*which).values(long_url="", owner_id=None, expires_at=utcnow()).returning(col(URL.id))
     retired = (await session.execute(stmt)).scalars().all()
+    # Ids go into the SQL itself: one account can have more links than a query takes parameters.
+    ids = bindparam("ids", retired, expanding=True, literal_execute=True)
+    await session.execute(delete(LinkClicks).where(col(LinkClicks.url_id).in_(ids)))
     await session.commit()
     return len(retired)
 

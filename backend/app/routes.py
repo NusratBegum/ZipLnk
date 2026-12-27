@@ -1,25 +1,29 @@
 """HTTP layer: request parsing, status codes and response shaping. No SQL here."""
 
 import re
-from datetime import UTC, datetime
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import crud
+from app import crud, visitor
 from app.auth import CurrentUser, account_is_gone, key_limiter
 from app.config import Settings, get_settings
 from app.database import get_session
-from app.models import URL
+from app.models import URL, utcnow
 from app.ratelimit import SlidingWindowLimiter, enforce
 from app.schemas import (
     ALIAS_PATTERN,
     ClerkEvent,
+    DayClicks,
     ErrorResponse,
     LinksResponse,
+    NamedClicks,
     ShortenRequest,
+    StatsResponse,
     UpdateLinkRequest,
     URLResponse,
 )
@@ -50,6 +54,15 @@ def to_response(url: URL, settings: Settings) -> URLResponse:
         created_at=as_utc(url.created_at),
         expires_at=as_utc(url.expires_at),
     )
+
+
+def ranked(counts: Counter[str]) -> list[NamedClicks]:
+    """The five biggest, then "other" with everything else."""
+    other = counts.pop("other", 0)
+    rows = sorted(counts.items(), key=lambda row: (-row[1], row[0]))
+    other += sum(clicks for _, clicks in rows[5:])
+    top = rows[:5] + ([("other", other)] if other else [])
+    return [NamedClicks(name=name, clicks=clicks) for name, clicks in top]
 
 
 @api_router.post(
@@ -89,6 +102,30 @@ async def links(
 ) -> LinksResponse:
     urls = await crud.list_urls(session, user, limit=limit, offset=offset)
     return LinksResponse(items=[to_response(u, settings) for u in urls])
+
+
+@api_router.get(
+    "/links/{short_code}/stats", response_model=StatsResponse, responses={404: {"model": ErrorResponse}}
+)
+async def link_stats(
+    short_code: Annotated[str, Path(pattern=ALIAS_PATTERN)], user: CurrentUser, session: SessionDep
+) -> StatsResponse:
+    since = utcnow().date() - timedelta(days=29)  # 30 days including today
+    rows = await crud.clicks_since(session, short_code, user, since)
+    if rows is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")  # same answer as delete_link, same reason
+    days, sources, devices = Counter(), Counter(), Counter()
+    for row in rows:
+        days[row.day] += row.clicks
+        sources[row.source] += row.clicks
+        devices[row.device] += row.clicks
+    window = [since + timedelta(days=n) for n in range(30)]
+    return StatsResponse(
+        clicks=sum(days.values()),
+        days=[DayClicks(day=day, clicks=days[day]) for day in window],
+        sources=ranked(sources),
+        devices=ranked(devices),
+    )
 
 
 @api_router.patch("/links/{short_code}", response_model=URLResponse, responses={404: {"model": ErrorResponse}})
@@ -145,7 +182,12 @@ async def health() -> dict[str, str]:
 async def redirect(
     short_code: Annotated[str, Path(pattern=ALIAS_PATTERN)], request: Request, session: SessionDep, settings: SettingsDep
 ) -> RedirectResponse:
-    long_url = await crud.resolve_and_count(session, short_code)
+    agent = request.headers.get("user-agent", "")
+    if visitor.is_bot(agent):  # link previews are sent on like anyone, but are not clicks
+        long_url = await crud.resolve(session, short_code)
+    else:
+        sent_from = visitor.source(request.headers.get("referer", ""))
+        long_url = await crud.resolve_and_count(session, short_code, sent_from, visitor.device(agent))
     if long_url is None:
         # People clicking a dead link get the site's not-found page; API clients keep the JSON 404.
         if "text/html" in request.headers.get("accept", ""):
